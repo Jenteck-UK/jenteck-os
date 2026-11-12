@@ -12,6 +12,9 @@ build_base_system() {
                                || TARGET="i686-jenteck-linux-gnu"
     export PATH="${BUILD_DIR}/toolchain/bin:${PATH}"
     local CROSS="${BUILD_DIR}/toolchain/bin/${TARGET}"
+    # GCC 14 turned several old-C mistakes into hard errors (e.g. bash's termcap
+    # calls write() without <unistd.h>). Keep them as warnings for upstream tarballs.
+    local CF="-O2 -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=int-conversion -Wno-error=incompatible-pointer-types"
 
     # ── 2.1 BusyBox ─────────────────────────────────────────────────────────
     info "Building BusyBox …"
@@ -34,7 +37,7 @@ build_base_system() {
     pushd "${WORK}/bash-${BASH_VER}" >/dev/null
       ./configure --prefix=/usr --host="${TARGET}" \
         --build="${MACHTYPE}" --without-bash-malloc \
-        CC="${CROSS}-gcc" CFLAGS="-O2"
+        CC="${CROSS}-gcc" CFLAGS="${CF}"
       make -j"${JOBS}"
       make DESTDIR="${ROOTFS}" install
       ln -sf bash "${ROOTFS}/usr/bin/sh"
@@ -50,7 +53,7 @@ build_base_system() {
         --disable-su --disable-setpriv --disable-runuser \
         --disable-pylibmount --disable-static \
         --without-python ADJTIME_PATH=/var/lib/hwclock/adjtime \
-        CC="${CROSS}-gcc"
+        CC="${CROSS}-gcc" CFLAGS="${CF}"
       make -j"${JOBS}"
       make DESTDIR="${ROOTFS}" install
     popd >/dev/null
@@ -63,7 +66,7 @@ build_base_system() {
       ./configure --prefix=/usr --host="${TARGET}" --build="${MACHTYPE}" \
         --sysconfdir=/etc --enable-elf-shlibs \
         --disable-libblkid --disable-libuuid --disable-uuidd --disable-fsck \
-        CC="${CROSS}-gcc"
+        CC="${CROSS}-gcc" CFLAGS="${CF}"
       make -j"${JOBS}"
       make DESTDIR="${ROOTFS}" install
     popd >/dev/null
@@ -74,7 +77,7 @@ build_base_system() {
     xtract "kmod-${KMOD_VER}.tar.xz"
     pushd "${WORK}/kmod-${KMOD_VER}" >/dev/null
       ./configure --prefix=/usr --host="${TARGET}" --build="${MACHTYPE}" \
-        CC="${CROSS}-gcc"
+        CC="${CROSS}-gcc" CFLAGS="${CF}"
       make -j"${JOBS}"
       make DESTDIR="${ROOTFS}" install
       for tool in depmod insmod modinfo modprobe rmmod lsmod; do
@@ -89,7 +92,7 @@ build_base_system() {
     pushd "${WORK}/eudev-${EUDEV_VER}" >/dev/null
       ./configure --prefix=/usr --host="${TARGET}" --build="${MACHTYPE}" \
         --bindir=/usr/sbin --sbindir=/usr/sbin --sysconfdir=/etc \
-        --disable-manpages CC="${CROSS}-gcc"
+        --disable-manpages CC="${CROSS}-gcc" CFLAGS="${CF}"
       make -j"${JOBS}"
       make DESTDIR="${ROOTFS}" install
     popd >/dev/null
