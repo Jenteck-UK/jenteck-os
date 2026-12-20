@@ -18,7 +18,7 @@ check_host_deps() {
     banner "Checking host dependencies"
     local deps=(
         # Core build tools
-        wget curl rsync xz-utils bzip2 pkg-config git build-essential bison flex texinfo gawk
+        wget curl rsync xz-utils bzip2 pkg-config git build-essential gettext kmod libglib2.0-dev-bin gperf python3-setuptools bison flex texinfo gawk
         bc cpio xorriso mtools genisoimage squashfs-tools
         dosfstools parted python3 python3-pip cmake ninja-build
         # Kernel & initramfs
@@ -27,7 +27,7 @@ check_host_deps() {
         grub-pc-bin grub-efi-amd64-bin grub-efi-ia32-bin
         # X11 / graphics build deps (headers on host for cross-compile checks)
         libxcb1-dev libx11-dev
-        # Meson (also installed via pip below, but system pkg as fallback)
+        # Meson for cross builds
         meson
         # Python GTK3 for installer (runs on target; python3-gi needed on live system)
         python3-gi python3-gi-cairo gir1.2-gtk-3.0
@@ -41,12 +41,19 @@ check_host_deps() {
     if [[ ${#missing[@]} -gt 0 ]]; then
         warn "Installing missing packages: ${missing[*]}"
         sudo apt-get update -qq
-        sudo apt-get install -y "${missing[@]}" 2>/dev/null || \
-            sudo apt-get install -y "${missing[@]}" --ignore-missing
+        sudo apt-get install -y "${missing[@]}"
     fi
-    # Always ensure latest meson + ninja via pip (distro version often too old)
-    pip3 install --quiet --upgrade meson ninja 2>/dev/null || true
     info "All host dependencies satisfied."
+}
+
+# Restrict dependency discovery to installed target packages. Run inside
+# a subshell so native tools (especially the kernel build) keep host defaults.
+target_packages() {
+    export PKG_CONFIG_PATH=""
+    export PKG_CONFIG_LIBDIR="${ROOTFS}/usr/lib/pkgconfig:${ROOTFS}/usr/share/pkgconfig"
+    export PKG_CONFIG_SYSROOT_DIR="${ROOTFS}"
+    export PKG_CONFIG=pkg-config
+    unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH LIBRARY_PATH
 }
 
 # ── Directory setup ──────────────────────────────────────────────────────────

@@ -49,7 +49,9 @@ run_phase 1 "Toolchain"   build_toolchain
 run_phase 2 "Base System" build_base_system
 run_phase 3 "Kernel"      install_kernel
 run_phase 4 "Bootloader"  install_bootloader
-run_phase 5 "Flatpak"     install_flatpak
+if [[ "${JENTECK_SERVER_CORE:-0}" != 1 ]]; then
+    run_phase 5 "Flatpak" install_flatpak
+fi
 run_phase 6 "jenfetch"    install_jenfetch
 run_phase 7 "Config"      install_jenteck_config
 run_phase 8 "Initramfs"   build_initramfs

@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 : "${EDITION:?}" "${ARCH:?}" "${STAGE:?}" "${JENTECK_BUILD_ROOT:?}"
-case "$EDITION" in desktop|server) ;; *) exit 2;; esac
+builder="$EDITION"
+case "$EDITION" in
+    desktop|server) ;;
+    server-core) builder=server; export JENTECK_SERVER_CORE=1;;
+    *) exit 2;;
+esac
 case "$ARCH" in x86_64|i686) ;; *) exit 2;; esac
 case "$STAGE" in
     bootstrap|libc|final)
@@ -20,11 +25,11 @@ case "$STAGE" in
     *) echo "Unknown stage: $STAGE" >&2; exit 2;;
 esac
 
-bash "$EDITION/build.sh" "$ARCH"
+bash "$builder/build.sh" "$ARCH"
 df -h "$JENTECK_BUILD_ROOT"
 
 if [[ "$STAGE" == iso ]]; then
-    iso="$EDITION/output/jenteck-os-$ARCH.iso"
+    iso="$builder/output/jenteck-os-$ARCH.iso"
     test -s "$iso"
     # Verify the image is readable and contains the required live-boot files.
     for entry in boot/vmlinuz boot/initramfs.img boot/grub/grub.cfg live/filesystem.squashfs; do

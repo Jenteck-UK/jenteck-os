@@ -40,7 +40,10 @@ done
 
 # Find and mount the live medium
 LIVE_MEDIUM=""
-for sysdev in /sys/block/*; do
+# USB storage and asynchronous SCSI enumeration may finish after init starts.
+tries=0
+while [ "$tries" -lt 20 ]; do
+  for sysdev in /sys/block/*; do
     name="${sysdev##*/}"
     case "$name" in
         loop*|ram*) continue ;;
@@ -53,6 +56,10 @@ for sysdev in /sys/block/*; do
         fi
         umount /mnt/live 2>/dev/null
     fi
+  done
+  [ -n "$LIVE_MEDIUM" ] && break
+  tries=$((tries + 1))
+  sleep 1
 done
 
 [ -z "$LIVE_MEDIUM" ] && {
@@ -93,7 +100,7 @@ EOF
 
     # ── Pack into cpio.gz ────────────────────────────────────────────────────
     info "Packing initramfs …"
-    ( cd "${INITRD_DIR}" && find . | cpio -H newc -o --quiet | gzip -9 ) \
+    ( cd "${INITRD_DIR}" && find . | cpio --owner=0:0 -H newc -o --quiet | gzip -9 ) \
         > "${ISO_STAGING}/boot/initramfs.img"
 
     info "✔ Initramfs → boot/initramfs.img ($(du -sh "${ISO_STAGING}/boot/initramfs.img" | cut -f1))"
@@ -111,7 +118,7 @@ assemble_iso() {
     info "Creating squashfs (this may take a while) …"
     mksquashfs "${ROOTFS}" "${ISO_STAGING}/live/filesystem.squashfs" \
         -comp xz -Xbcj x86 \
-        -noappend -no-progress -wildcards \
+        -all-root -noappend -no-progress -wildcards \
         -e 'proc/*' 'sys/*' 'dev/*' 'run/*' 'tmp/*'
     info "Squashfs size: $(du -sh "${ISO_STAGING}/live/filesystem.squashfs" | cut -f1)"
 
@@ -121,16 +128,16 @@ assemble_iso() {
 
     xorriso -as mkisofs \
         -volid "JENTECK_OS_1_0" \
-        -isohybrid-mbr /usr/lib/grub/i386-pc/boot_hybrid.img \
+        --grub2-mbr /usr/lib/grub/i386-pc/boot_hybrid.img \
         -c boot/grub/boot.cat \
         -b boot/grub/eltorito.img \
             -no-emul-boot \
             -boot-load-size 4 \
-            -boot-info-table \
+            -boot-info-table --grub2-boot-info \
         -eltorito-alt-boot \
-        -e boot/efi.img \
+        -e --interval:appended_partition_2:all:: \
             -no-emul-boot \
-            -isohybrid-gpt-basdat \
+            -appended_part_as_gpt \
         -append_partition 2 0xef "${ISO_STAGING}/boot/efi.img" \
         -output "${ISO_OUT}" \
         "${ISO_STAGING}"

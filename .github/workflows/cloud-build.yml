@@ -5,7 +5,7 @@ on:
       edition:
         description: Edition to compile
         type: choice
-        options: [server, desktop]
+        options: [server, desktop, server-core]
         default: server
         required: true
       arch:
@@ -154,7 +154,7 @@ jobs:
           previous: x11
   iso:
     needs: [system, desktop]
-    if: ${{ !cancelled() && needs.system.result == 'success' && (needs.desktop.result == 'success' || (inputs.edition == 'server' && needs.desktop.result == 'skipped')) }}
+    if: ${{ !cancelled() && needs.system.result == 'success' && (needs.desktop.result == 'success' || (inputs.edition != 'desktop' && needs.desktop.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
