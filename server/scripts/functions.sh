@@ -19,7 +19,8 @@ check_host_deps() {
     local deps=(
         wget curl rsync xz-utils bzip2 pkg-config xorriso mtools genisoimage grub-pc-bin grub-efi-amd64-bin grub-efi-ia32-bin
         build-essential bison flex texinfo gawk libelf-dev libssl-dev bc
-        cpio squashfs-tools dosfstools parted python3 git
+        cpio squashfs-tools dosfstools parted python3 python3-pip git
+        meson ninja-build grub-common grub2-common
     )
     local missing=()
     for d in "${deps[@]}"; do

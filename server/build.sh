@@ -26,13 +26,18 @@ source "${SCRIPT_DIR}/scripts/06-jenfetch-config.sh"
 source "${SCRIPT_DIR}/scripts/08-initramfs-iso.sh"
 
 START_PHASE="${START_PHASE:-1}"
+END_PHASE="${END_PHASE:-9}"
+[[ "$START_PHASE" =~ ^[1-9][0-9]*$ && "$END_PHASE" =~ ^[1-9][0-9]*$ ]] &&
+    (( START_PHASE <= END_PHASE && END_PHASE <= 9 )) || {
+    echo "Invalid phase range (expected 1..9)" >&2; exit 1;
+}
 
 banner "Jenteck OS Builder"
 echo -e "  Arch:   ${ARCH}\n  Jobs:   ${JOBS}\n  Output: ${OUTPUT}\n"
 
 run_phase() {
     local num="$1" name="$2" fn="$3"
-    if (( num >= START_PHASE )); then
+    if (( num >= START_PHASE && num <= END_PHASE )); then
         $fn
     else
         info "Skipping Phase ${num} (${name})"
@@ -49,6 +54,11 @@ run_phase 6 "jenfetch"    install_jenfetch
 run_phase 7 "Config"      install_jenteck_config
 run_phase 8 "Initramfs"   build_initramfs
 run_phase 9 "ISO"         assemble_iso
+
+if (( END_PHASE < 9 )); then
+    banner "Completed phases ${START_PHASE}–${END_PHASE}"
+    exit 0
+fi
 
 banner "Done → output/jenteck-os-${ARCH}.iso"
 echo "  Flash:  sudo dd if=output/jenteck-os-${ARCH}.iso of=/dev/sdX bs=4M status=progress"

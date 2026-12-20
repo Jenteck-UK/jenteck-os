@@ -15,13 +15,26 @@ build_toolchain() {
                                || TARGET="i686-jenteck-linux-gnu"
     export PATH="${TC}/bin:${PATH}"
 
-    # ── Fetch sources ────────────────────────────────────────────────────────
+    # Cloud jobs can build each pass independently; local builds still run all.
+    local part="${TOOLCHAIN_PART:-all}"
+    case "$part" in all|bootstrap|libc|final) ;; *) die "Invalid TOOLCHAIN_PART: $part";; esac
+
+    prepare_gcc_sources() {
+        fetch "${GNU_MIRROR}/gcc/gcc-${GCC_VER}/gcc-${GCC_VER}.tar.xz"
+        fetch "${GNU_MIRROR}/mpfr/mpfr-${MPFR_VER}.tar.xz"
+        fetch "${GNU_MIRROR}/gmp/gmp-${GMP_VER}.tar.xz"
+        fetch "${GNU_MIRROR}/mpc/mpc-${MPC_VER}.tar.gz"
+        xtract "gcc-${GCC_VER}.tar.xz"
+        tar -xf "${BUILD_DIR}/sources/mpfr-${MPFR_VER}.tar.xz" -C "${WORK}/gcc-${GCC_VER}"
+        ln -sfn "mpfr-${MPFR_VER}" "${WORK}/gcc-${GCC_VER}/mpfr"
+        tar -xf "${BUILD_DIR}/sources/gmp-${GMP_VER}.tar.xz" -C "${WORK}/gcc-${GCC_VER}"
+        ln -sfn "gmp-${GMP_VER}" "${WORK}/gcc-${GCC_VER}/gmp"
+        tar -xf "${BUILD_DIR}/sources/mpc-${MPC_VER}.tar.gz" -C "${WORK}/gcc-${GCC_VER}"
+        ln -sfn "mpc-${MPC_VER}" "${WORK}/gcc-${GCC_VER}/mpc"
+    }
+
+    if [[ "$part" == all || "$part" == bootstrap ]]; then
     fetch "${GNU_MIRROR}/binutils/binutils-${BINUTILS_VER}.tar.xz"
-    fetch "${GNU_MIRROR}/gcc/gcc-${GCC_VER}/gcc-${GCC_VER}.tar.xz"
-    fetch "${GNU_MIRROR}/glibc/glibc-${GLIBC_VER}.tar.xz"
-    fetch "${GNU_MIRROR}/mpfr/mpfr-${MPFR_VER}.tar.xz"
-    fetch "${GNU_MIRROR}/gmp/gmp-${GMP_VER}.tar.xz"
-    fetch "${GNU_MIRROR}/mpc/mpc-${MPC_VER}.tar.gz"
 
     # ── 1.1 Binutils pass 1 ─────────────────────────────────────────────────
     info "Building Binutils (pass 1) …"
@@ -38,14 +51,7 @@ build_toolchain() {
 
     # ── 1.2 GCC pass 1 (C only, no libc yet) ────────────────────────────────
     info "Building GCC (pass 1, C only) …"
-    xtract "gcc-${GCC_VER}.tar.xz"
-    # Bundle MPFR/GMP/MPC inside GCC source
-    tar -xf "${BUILD_DIR}/sources/mpfr-${MPFR_VER}.tar.xz" -C "${WORK}/gcc-${GCC_VER}"
-    ln -sf "mpfr-${MPFR_VER}" "${WORK}/gcc-${GCC_VER}/mpfr"
-    tar -xf "${BUILD_DIR}/sources/gmp-${GMP_VER}.tar.xz" -C "${WORK}/gcc-${GCC_VER}"
-    ln -sf "gmp-${GMP_VER}" "${WORK}/gcc-${GCC_VER}/gmp"
-    tar -xf "${BUILD_DIR}/sources/mpc-${MPC_VER}.tar.gz" -C "${WORK}/gcc-${GCC_VER}"
-    ln -sf "mpc-${MPC_VER}" "${WORK}/gcc-${GCC_VER}/mpc"
+    prepare_gcc_sources
 
     local GCC_OPTS=(
         --prefix="${TC}" --target="${TARGET}" --with-sysroot="${ROOTFS}"
@@ -64,6 +70,11 @@ build_toolchain() {
       make install-gcc install-target-libgcc
     popd >/dev/null
 
+    fi
+
+    if [[ "$part" == all || "$part" == libc ]]; then
+    [[ -x "${TC}/bin/${TARGET}-gcc" ]] || die "Bootstrap compiler missing"
+    fetch "${GNU_MIRROR}/glibc/glibc-${GLIBC_VER}.tar.xz"
     # ── 1.3 Linux kernel headers (for Glibc) ────────────────────────────────
     info "Installing Linux headers …"
     fetch "${KERNEL_MIRROR}/linux-${LINUX_VER}.tar.xz"
@@ -88,6 +99,11 @@ build_toolchain() {
       make DESTDIR="${ROOTFS}" install
     popd >/dev/null
 
+    fi
+
+    if [[ "$part" == all || "$part" == final ]]; then
+    [[ -r "${ROOTFS}/usr/include/byteswap.h" ]] || die "Target glibc headers missing"
+    if [[ "$part" == final ]]; then prepare_gcc_sources; fi
     # Build the C++ runtime only after the target Glibc is installed.
     info "Building final GCC with libstdc++ …"
     mkdir -p "${WORK}/gcc-final-build"
@@ -100,5 +116,6 @@ build_toolchain() {
       make install-gcc install-target-libgcc install-target-libstdc++-v3
     popd >/dev/null
 
-    info "✔ Toolchain complete → ${TC}/bin/${TARGET}-gcc"
+    fi
+    info "✔ Toolchain part ${part} complete → ${TC}/bin/${TARGET}-gcc"
 }

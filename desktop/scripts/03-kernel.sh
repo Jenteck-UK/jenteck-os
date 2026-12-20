@@ -16,6 +16,10 @@ install_kernel() {
     local KARCH; [[ "$ARCH" == "x86_64" ]] && KARCH="x86_64" || KARCH="i386"
     local CROSS="${BUILD_DIR}/toolchain/bin/${TARGET}-"
 
+    if [[ ! -d "${WORK}/linux-${LINUX_VER}" ]]; then
+        fetch "${KERNEL_MIRROR}/linux-${LINUX_VER}.tar.xz"
+        xtract "linux-${LINUX_VER}.tar.xz"
+    fi
     pushd "${WORK}/linux-${LINUX_VER}" >/dev/null
 
     # Start from a clean slate

@@ -67,6 +67,16 @@ subshell so your terminal stays at the root.
 To limit parallel compilation, use a command such as
 `(cd desktop && JOBS=4 ./build.sh x86_64)`.
 
+## Free cloud builds
+
+Open [Actions → Jenteck OS Cloud Build](https://github.com/Jenteck-UK/jenteck-os/actions/workflows/cloud-build.yml), select **Run workflow**, then choose an edition and architecture. Start with Server / x86_64. Enable **publish** only if you want an experimental prerelease after a successful build on main.
+
+The manual workflow only runs in this canonical public repository and uses standard `ubuntu-24.04` runners (no larger runners, paid services, or external credentials). GitHub's standard public-runner usage is free; keep the repository public and avoid enabling paid storage. See [GitHub Actions billing](https://docs.github.com/en/actions/concepts/billing-and-usage).
+
+Separate jobs compile the bootstrap GCC/binutils, headers and glibc, final GCC/C++ runtime, base system, kernel, Flatpak/config, and (Desktop only) X11 and Xfce, then assemble the ISO. Each job transfers a checksummed tar archive of the installed toolchain, root filesystem and ISO staging files. The fixed build root preserves compiler sysroot paths; extracted source and object trees are not transferred. Checkpoints and final CI artifacts expire after three days. Download the edition/architecture ISO and SHA-256 checksum from the successful workflow run. The optional prerelease contains the same files.
+
+If a stage fails, inspect its log and rerun failed jobs before the preceding checkpoint expires (otherwise rerun the whole workflow). Each standard runner has limited disk and a six-hour job limit; especially large packages may need further subdivision. ISO contents are checked, not booted; test in a disposable VM before use. Source builds may expose upstream dependency or download failures.
+
 ## Resume a build
 
 `START_PHASE` runs the specified phase **and every following phase**.

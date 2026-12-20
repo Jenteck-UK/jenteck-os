@@ -1,0 +1,198 @@
+name: Jenteck OS Cloud Build
+on:
+  workflow_dispatch:
+    inputs:
+      edition:
+        description: Edition to compile
+        type: choice
+        options: [server, desktop]
+        default: server
+        required: true
+      arch:
+        description: Target architecture
+        type: choice
+        options: [x86_64, i686]
+        default: x86_64
+        required: true
+      publish:
+        description: Publish an experimental prerelease on success (main only)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: jenteck-cloud-${{ inputs.edition }}-${{ inputs.arch }}
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    if: github.repository == 'Jenteck-UK/jenteck-os' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check shell scripts and installer
+        run: |
+          find desktop server ci -name '*.sh' -print0 | xargs -0 -n1 bash -n
+          bash tests/build-smoke.sh
+          python3 tests/installer.py
+  bootstrap:
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/jenteck-stage
+        with:
+          edition: ${{ inputs.edition }}
+          arch: ${{ inputs.arch }}
+          stage: bootstrap
+  libc:
+    needs: bootstrap
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/jenteck-stage
+        with:
+          edition: ${{ inputs.edition }}
+          arch: ${{ inputs.arch }}
+          stage: libc
+          previous: bootstrap
+  final:
+    needs: libc
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/jenteck-stage
+        with:
+          edition: ${{ inputs.edition }}
+          arch: ${{ inputs.arch }}
+          stage: final
+          previous: libc
+  base:
+    needs: final
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/jenteck-stage
+        with:
+          edition: ${{ inputs.edition }}
+          arch: ${{ inputs.arch }}
+          stage: base
+          previous: final
+  kernel:
+    needs: base
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/jenteck-stage
+        with:
+          edition: ${{ inputs.edition }}
+          arch: ${{ inputs.arch }}
+          stage: kernel
+          previous: base
+  system:
+    needs: kernel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/jenteck-stage
+        with:
+          edition: ${{ inputs.edition }}
+          arch: ${{ inputs.arch }}
+          stage: system
+          previous: kernel
+  x11:
+    needs: system
+    if: inputs.edition == 'desktop'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/jenteck-stage
+        with:
+          edition: ${{ inputs.edition }}
+          arch: ${{ inputs.arch }}
+          stage: x11
+          previous: system
+  desktop:
+    needs: x11
+    if: inputs.edition == 'desktop'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/jenteck-stage
+        with:
+          edition: ${{ inputs.edition }}
+          arch: ${{ inputs.arch }}
+          stage: desktop
+          previous: x11
+  iso:
+    needs: [system, desktop]
+    if: ${{ !cancelled() && needs.system.result == 'success' && (needs.desktop.result == 'success' || (inputs.edition == 'server' && needs.desktop.result == 'skipped')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/jenteck-stage
+        with:
+          edition: ${{ inputs.edition }}
+          arch: ${{ inputs.arch }}
+          stage: iso
+          previous: ${{ inputs.edition == 'desktop' && 'desktop' || 'system' }}
+  publish:
+    needs: iso
+    if: inputs.publish && github.ref == 'refs/heads/main' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: jenteck-os-${{ inputs.edition }}-${{ inputs.arch }}
+          path: release
+      - name: Verify and publish
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EDITION: ${{ inputs.edition }}
+          ARCH: ${{ inputs.arch }}
+        run: |
+          set -euo pipefail
+          name="jenteck-os-$EDITION-$ARCH.iso"
+          sha256sum -c "$name.sha256"
+          test "$(stat -c %s "$name")" -lt 2147483648
+          tag="cloud-$EDITION-$ARCH-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          gh release create "$tag" "$name" "$name.sha256" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Jenteck OS $EDITION $ARCH cloud build" \
+            --prerelease --latest=false \
+            --notes "Experimental source build at commit $GITHUB_SHA. ISO structure checked; boot and installation not verified. See source and package versions in this repository."
