@@ -4,6 +4,28 @@
 #  BusyBox (core utilities), Bash, util-linux, e2fsprogs, kmod, eudev
 # =============================================================================
 
+# Merge before installing BusyBox so its applet links use the final layout.
+merge_usr() (
+    shopt -s nullglob dotglob
+    local dir target entry
+    for dir in bin sbin lib lib64; do
+        if [[ "$dir" == lib64 && "$ARCH" != x86_64 ]]; then continue; fi
+        target="usr/${dir%64}"
+        mkdir -p "${ROOTFS}/$target"
+        if [[ -L "${ROOTFS}/$dir" ]]; then
+            [[ "${ROOTFS}/$dir" -ef "${ROOTFS}/$target" ]] || die "Unexpected link at $ROOTFS/$dir"
+            continue
+        fi
+        if [[ -d "${ROOTFS}/$dir" ]]; then
+            for entry in "${ROOTFS}/$dir"/*; do
+                mv -nT "$entry" "${ROOTFS}/$target/${entry##*/}"
+            done
+            rmdir "${ROOTFS}/$dir" || die "Conflicting files in $ROOTFS/$dir and $ROOTFS/$target. Use a fresh build directory."
+        fi
+        ln -s "$target" "${ROOTFS}/$dir"
+    done
+)
+
 build_base_system() {
     banner "Phase 2 — Building Base System"
     local WORK="${BUILD_DIR}/work"
@@ -23,6 +45,7 @@ build_base_system() {
        ! "${CROSS}-gcc" --sysroot="${ROOTFS}" -E -x c -include byteswap.h /dev/null >/dev/null; then
         die "Cannot use byteswap.h in ${ROOTFS}/usr/include. Rebuild Phase 1 with a fresh JENTECK_BUILD_ROOT."
     fi
+    merge_usr
     local busybox_args=(ARCH="${ARCH}" CROSS_COMPILE="${CROSS}-" CONFIG_SYSROOT="${ROOTFS}")
     info "Building BusyBox …"
     fetch "${BUSYBOX_MIRROR}/busybox-${BUSYBOX_VER}.tar.bz2"
@@ -104,23 +127,6 @@ build_base_system() {
       make DESTDIR="${ROOTFS}" install
     popd >/dev/null
 
-    # ── Unified /usr layout ─────────────────────────────────────────────────
-    # Move early BusyBox directories before creating compatibility links.
-    # ln against an existing directory creates nested links instead of replacing it.
-    mkdir -p "${ROOTFS}/usr"/{bin,sbin,lib}
-    for dir in bin sbin lib lib64; do
-        if [[ -d "${ROOTFS}/${dir}" && ! -L "${ROOTFS}/${dir}" ]]; then
-            dest="${ROOTFS}/usr/lib"
-            [[ "${dir}" == "bin" ]] && dest="${ROOTFS}/usr/bin"
-            [[ "${dir}" == "sbin" ]] && dest="${ROOTFS}/usr/sbin"
-            cp -a "${ROOTFS}/${dir}/." "${dest}/"
-            rmdir "${ROOTFS}/${dir}"
-        fi
-    done
-    ln -s usr/bin  "${ROOTFS}/bin"
-    ln -s usr/sbin "${ROOTFS}/sbin"
-    ln -s usr/lib  "${ROOTFS}/lib"
-    [[ "$ARCH" == "x86_64" ]] && ln -s usr/lib "${ROOTFS}/lib64"
     chmod 1777 "${ROOTFS}/tmp"
 
     info "✔ Base system complete."

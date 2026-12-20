@@ -168,7 +168,7 @@ main() {
     local total=$(( max_logo > max_info ? max_logo : max_info ))
 
     for (( i=0; i<total; i++ )); do
-        local logo_line="${LOGO[$i]:-$(printf '%24s')}"
+        local logo_line="${LOGO[$i]:-$(printf '%24s' '')}"
         local info_line="${INFO[$i]:-}"
         printf "  %b  %b\n" "$logo_line" "$info_line"
     done

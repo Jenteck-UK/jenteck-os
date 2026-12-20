@@ -92,6 +92,10 @@ Jenteck OS 1.0  \r  \l
 EOF
 
     # ── Simple /sbin/init (OpenRC-less minimal init) ──────────────────────
+    # BusyBox installs init as an applet link. Never redirect through it.
+    if [[ -L "${ROOTFS}/sbin/init" ]]; then
+        unlink "${ROOTFS}/sbin/init"
+    fi
     cat > "${ROOTFS}/sbin/init" << 'INIT_EOF'
 #!/bin/bash
 # Jenteck OS minimal init

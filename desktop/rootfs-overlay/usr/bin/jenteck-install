@@ -14,11 +14,11 @@
 # =============================================================================
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk, GLib, Gdk, Pango
-import os, sys, subprocess, threading, json, shutil, time, re
+from gi.repository import Gtk, GLib, Gdk
+import os, sys, subprocess, threading, time, re, shutil
 
 VERSION  = "1.0"
-SQUASHFS = "/run/live/medium/live/filesystem.squashfs"  # path on live ISO
+SQUASHFS = "/mnt/live/live/filesystem.squashfs"  # path on live ISO
 MOUNT_PT = "/mnt/jenteck-install"
 
 # ── Colours (Jenteck dark palette) ──────────────────────────────────────────
@@ -781,10 +781,17 @@ class JenteckInstaller(Gtk.Window):
             GLib.idle_add(lambda: self._go_to(7))
         except Exception as e:
             self._log(f"\n\n❌  INSTALLATION FAILED:\n{e}")
-            GLib.idle_add(lambda: self._progress_label.set_text(
-                f"Installation failed: {e}"))
+            GLib.idle_add(self._progress_label.set_text, f"Installation failed: {e}")
 
     def _do_install(self):
+        if not os.path.isfile(SQUASHFS) or not os.access(SQUASHFS, os.R_OK):
+            raise RuntimeError(f"Cannot read live image at {SQUASHFS}")
+        required = ("wipefs", "parted", "partprobe", "mkfs.fat", "mkswap", "mkfs.ext4",
+                    "mount", "swapon", "unsquashfs", "blkid", "ln", "chroot", "umount", "sync")
+        missing = [tool for tool in required if not shutil.which(tool)]
+        if missing:
+            raise RuntimeError("Missing installer tools: " + ", ".join(missing))
+
         disk  = self.disk
         use_swap = True  # always create swap for simplicity
 
@@ -815,7 +822,7 @@ class JenteckInstaller(Gtk.Window):
 
         # ── Step 2: Format ────────────────────────────────────────────────
         self._set_progress(0.10, "Formatting partitions…")
-        self._log(f"[2/9] Formatting partitions")
+        self._log("[2/9] Formatting partitions")
         run(f"mkfs.fat -F32 -n JENTECK_EFI {esp}")
         if swap:
             run(f"mkswap -L jenteck-swap {swap}")
