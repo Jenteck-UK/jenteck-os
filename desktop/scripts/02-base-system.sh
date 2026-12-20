@@ -81,7 +81,7 @@ build_base_system() {
       ./configure --prefix=/usr --host="${TARGET}" --build="${MACHTYPE}" \
         --disable-chfn-chsh --disable-login --disable-nologin \
         --disable-su --disable-setpriv --disable-runuser \
-        --disable-pylibmount --disable-static \
+        --disable-pylibmount --disable-liblastlog2 --disable-pam-lastlog2 --disable-static \
         --without-python ADJTIME_PATH=/var/lib/hwclock/adjtime \
         CC="${CROSS}-gcc" CFLAGS="${CF}"
       make -j"${JOBS}"
