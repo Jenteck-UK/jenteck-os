@@ -23,9 +23,7 @@ runs:
         sudo install -d -o "$(id -u)" -g "$(id -g)" /mnt/jenteck-build
         # The GitHub-hosted image may include a third-party Microsoft APT source.
         # It is not needed for Jenteck builds and sometimes returns HTTP 403.
-        sudo find /etc/apt/sources.list.d -maxdepth 1 -type f \\
-          \\( -name '*microsoft*.list' -o -name '*microsoft*.sources' \\) \\
-          -print -delete
+        sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
         sudo apt-get update -qq
         sudo apt-get install -y zstd meson ninja-build grub-common grub2-common
         df -h /mnt/jenteck-build
