@@ -43,6 +43,11 @@ source "${SCRIPT_DIR}/scripts/07b-xfce4.sh"
 source "${SCRIPT_DIR}/scripts/08-initramfs-iso.sh"
 
 START_PHASE="${START_PHASE:-1}"
+END_PHASE="${END_PHASE:-14}"
+[[ "$START_PHASE" =~ ^[1-9][0-9]*$ && "$END_PHASE" =~ ^[1-9][0-9]*$ ]] &&
+    (( START_PHASE <= END_PHASE && END_PHASE <= 14 )) || {
+    echo "Invalid phase range (expected 1..14)" >&2; exit 1;
+}
 
 banner "Jenteck OS Builder"
 echo -e "  Arch:   ${ARCH}"
@@ -53,7 +58,7 @@ echo ""
 
 run_phase() {
     local num="$1" name="$2" fn="$3"
-    if (( num >= START_PHASE )); then
+    if (( num >= START_PHASE && num <= END_PHASE )); then
         banner "Phase ${num} — ${name}"
         $fn
     else
@@ -78,6 +83,11 @@ run_phase 11  "XFCE4 Theme & Defaults"    configure_xfce4
 run_phase 12  "Graphical Installer"        install_jenteck_installer
 run_phase 13  "Initramfs"                  build_initramfs
 run_phase 14  "Assemble ISO"               assemble_iso
+
+if (( END_PHASE < 14 )); then
+    banner "Completed phases ${START_PHASE}–${END_PHASE}"
+    exit 0
+fi
 
 banner "Build Complete"
 echo -e "  ${GRN}✔${RST}  output/jenteck-os-${ARCH}.iso"

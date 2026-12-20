@@ -1,0 +1,82 @@
+name: Jenteck build stage
+description: Restore a source-build checkpoint, build one stage, and save the next checkpoint or ISO.
+inputs:
+  edition:
+    description: Desktop or Server edition
+    required: true
+  arch:
+    description: Target CPU architecture
+    required: true
+  stage:
+    description: Build stage to execute
+    required: true
+  previous:
+    description: Previous stage checkpoint name
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Prepare disposable runner
+      shell: bash
+      run: |
+        sudo install -d -o "$(id -u)" -g "$(id -g)" /mnt/jenteck-build
+        sudo apt-get update -qq
+        sudo apt-get install -y zstd meson ninja-build grub-common grub2-common
+        df -h /mnt/jenteck-build
+    - name: Download previous stage
+      if: inputs.previous != ''
+      uses: actions/download-artifact@v4
+      with:
+        name: checkpoint-${{ inputs.previous }}
+        path: ${{ runner.temp }}/jenteck-transfer
+    - name: Restore checkpoint
+      if: inputs.previous != ''
+      shell: bash
+      working-directory: ${{ runner.temp }}/jenteck-transfer
+      run: |
+        sha256sum -c checkpoint.sha256
+        tar --zstd -xf checkpoint.tar.zst -C /mnt/jenteck-build
+        unlink checkpoint.tar.zst
+        unlink checkpoint.sha256
+    - name: Compile
+      shell: bash
+      env:
+        EDITION: ${{ inputs.edition }}
+        ARCH: ${{ inputs.arch }}
+        STAGE: ${{ inputs.stage }}
+        JENTECK_BUILD_ROOT: /mnt/jenteck-build
+        JOBS: '4'
+      run: bash ci/cloud-stage.sh
+    - name: Archive checkpoint
+      if: inputs.stage != 'iso'
+      shell: bash
+      env:
+        ARCH: ${{ inputs.arch }}
+      run: |
+        mkdir -p "$RUNNER_TEMP/jenteck-out"
+        cd "$RUNNER_TEMP/jenteck-out"
+        # Tar preserves symlinks, hardlinks, modes and absolute compiler/sysroot layout.
+        tar --zstd -cf checkpoint.tar.zst -C /mnt/jenteck-build \
+          "$ARCH/rootfs" "$ARCH/toolchain" "$ARCH/iso"
+        sha256sum checkpoint.tar.zst > checkpoint.sha256
+    - name: Upload next checkpoint
+      if: inputs.stage != 'iso'
+      uses: actions/upload-artifact@v4
+      with:
+        name: checkpoint-${{ inputs.stage }}
+        path: ${{ runner.temp }}/jenteck-out/checkpoint.*
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 3
+        overwrite: true
+    - name: Upload ISO and checksum
+      if: inputs.stage == 'iso'
+      uses: actions/upload-artifact@v4
+      with:
+        name: jenteck-os-${{ inputs.edition }}-${{ inputs.arch }}
+        path: ${{ runner.temp }}/jenteck-release/*
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 3
+        overwrite: true
