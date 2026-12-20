@@ -12,6 +12,7 @@
 #    6  Progress (install)
 #    7  Done / reboot
 # =============================================================================
+import json
 import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, GLib, Gdk
@@ -174,26 +175,40 @@ def run_out(cmd):
     r = subprocess.run(cmd, shell=True, capture_output=True, text=True)
     return r.stdout.strip()
 
+def eligible_disk(node):
+    """Reject mounted disks, active swap, and devices backing other volumes."""
+    if node.get("type") != "disk" or node.get("ro") != 0:
+        return False
+    if not re.fullmatch(r"(?:sd|vd|xvd)[a-z]+|nvme[0-9]+n[0-9]+|mmcblk[0-9]+", node["name"]):
+        return False
+    if node["size"] < 10 * 1024**3 or node["mountpoints"] not in ([], [None]):
+        return False
+    return all(child["type"] == "part" and child["mountpoints"] in ([], [None])
+               and not child.get("children") for child in node.get("children", []))
+
+
 def get_disks():
-    """Return list of (device, size_hr, model) tuples."""
+    """Include the kernel disk sequence so a reused device name cannot match."""
     disks = []
     try:
-        out = run_out("lsblk -dno NAME,SIZE,MODEL --bytes 2>/dev/null || "
-                      "ls /sys/block")
-        for line in out.splitlines():
-            parts = line.split(None, 2)
-            if not parts:
+        out = subprocess.check_output(
+            ["lsblk", "--json", "--bytes", "--output", "NAME,TYPE,RO,SIZE,MODEL,MOUNTPOINTS"],
+            text=True)
+        for node in json.loads(out)["blockdevices"]:
+            if not eligible_disk(node):
                 continue
-            name = parts[0]
-            if name.startswith(("loop", "ram", "sr")):
+            name = node["name"]
+            try:
+                with open(f"/sys/block/{name}/diskseq") as f:
+                    sequence = str(int(f.read()))
+            except (OSError, ValueError):
                 continue
-            size_bytes = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 0
-            model = parts[2].strip() if len(parts) > 2 else "Unknown"
-            size_hr = _fmt_size(size_bytes)
-            disks.append((f"/dev/{name}", size_hr, model))
-    except Exception:
-        pass
+            disks.append((f"/dev/{name}", _fmt_size(node["size"]),
+                          node["model"] or "Unknown", sequence))
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError):
+        return []
     return disks
+
 
 def _fmt_size(b):
     for unit in ("B","KiB","MiB","GiB","TiB"):
@@ -223,7 +238,7 @@ class JenteckInstaller(Gtk.Window):
         # State
         self.step        = 0
         self.disk        = None
-        self.erase_disk  = True
+        self.disk_sequence = None
         self.timezone    = "Europe/London"
         self.locale      = "en_GB.UTF-8"
         self.username    = ""
@@ -377,7 +392,7 @@ class JenteckInstaller(Gtk.Window):
         sub.set_halign(Gtk.Align.START)
 
         # Disk list
-        self._disk_store = Gtk.ListStore(str, str, str)   # device, size, model
+        self._disk_store = Gtk.ListStore(str, str, str, str)   # device, size, model, diskseq
         self._disk_view  = Gtk.TreeView(model=self._disk_store)
         self._disk_view.set_headers_visible(True)
         for i, heading in enumerate(["Device", "Size", "Model"]):
@@ -421,15 +436,16 @@ class JenteckInstaller(Gtk.Window):
         return box
 
     def _load_disks(self):
+        self.disk = self.disk_sequence = None
         self._disk_store.clear()
-        for dev, sz, model in get_disks():
-            self._disk_store.append([dev, sz, model])
+        for row in get_disks():
+            self._disk_store.append(row)
 
     def _on_disk_selected(self, tv):
         sel = tv.get_selection()
         model, it = sel.get_selected()
-        if it:
-            self.disk = model[it][0]
+        self.disk = model[it][0] if it else None
+        self.disk_sequence = model[it][3] if it else None
 
     def _disk_next(self):
         if not self.disk:
@@ -454,14 +470,15 @@ class JenteckInstaller(Gtk.Window):
             "Erase entire disk and install Jenteck OS  (recommended)")
         self._radio_manual = Gtk.RadioButton.new_with_label_from_widget(
             self._radio_erase,
-            "Manual partitioning  (advanced — opens a shell)")
+            "Manual partitioning (unavailable)")
+        self._radio_manual.set_sensitive(False)
         self._radio_erase.set_active(True)
 
         info_erase = Gtk.Label()
         info_erase.set_markup(
             "  The disk will be formatted with:\n"
             "  <b>Part 1</b> — EFI System Partition  (512 MiB, FAT32)\n"
-            "  <b>Part 2</b> — Root filesystem  (remaining space, ext4)\n"
+            "  Optional swap, then root filesystem  (remaining space, ext4)\n"
         )
         info_erase.set_halign(Gtk.Align.START)
         info_erase.set_margin_start(24)
@@ -661,9 +678,10 @@ class JenteckInstaller(Gtk.Window):
         for child in grid.get_children():
             grid.remove(child)
 
+        self.use_swap = self._swap_check.get_active()
         rows = [
             ("Disk",      self.disk or "—"),
-            ("Layout",    "Erase disk  (EFI + root + swap)"),
+            ("Layout",    "Erase disk (EFI + swap + root)" if self.use_swap else "Erase disk (EFI + root)"),
             ("Timezone",  self.timezone),
             ("Locale",    self.locale),
             ("Username",  self.username),
@@ -755,6 +773,9 @@ class JenteckInstaller(Gtk.Window):
 
     # ── Installation logic ────────────────────────────────────────────────────
     def _start_install(self):
+        if not self._radio_erase.get_active():
+            self._go_to(2)
+            return
         self._go_to(6)
         t = threading.Thread(target=self._install_worker, daemon=True)
         t.start()
@@ -786,14 +807,19 @@ class JenteckInstaller(Gtk.Window):
     def _do_install(self):
         if not os.path.isfile(SQUASHFS) or not os.access(SQUASHFS, os.R_OK):
             raise RuntimeError(f"Cannot read live image at {SQUASHFS}")
-        required = ("wipefs", "parted", "partprobe", "mkfs.fat", "mkswap", "mkfs.ext4",
-                    "mount", "swapon", "unsquashfs", "blkid", "ln", "chroot", "umount", "sync")
+        required = ("wipefs", "parted", "partprobe", "mkfs.fat", "mkfs.ext4",
+                    "mount", "unsquashfs", "blkid", "ln", "chroot", "umount", "sync")
+        if self.use_swap:
+            required += ("mkswap", "swapon", "swapoff")
         missing = [tool for tool in required if not shutil.which(tool)]
         if missing:
             raise RuntimeError("Missing installer tools: " + ", ".join(missing))
 
         disk  = self.disk
-        use_swap = True  # always create swap for simplicity
+        use_swap = self.use_swap
+        if not any(dev == disk and seq == self.disk_sequence
+                   for dev, _, _, seq in get_disks()):
+            raise RuntimeError("Selected disk changed or is in use. Refresh the disk list.")
 
         # ── Step 1: Partition ─────────────────────────────────────────────
         self._set_progress(0.02, "Partitioning disk…")
