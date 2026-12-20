@@ -94,7 +94,7 @@ build_toolchain() {
           --enable-kernel=4.14 --with-headers="${ROOTFS}/usr/include"
           libc_cv_slibdir=/usr/lib
       )
-      "../glibc-${GLIBC_VER}/configure" "${GLIBC_OPTS[@]}"
+      # Glibc support/links-dso-program requires libstdc++ and libgcc_s if\n      # a C++ compiler is detected. Those are only built in the next stage.\n      # Disable C++ detection for the bootstrap libc build.\n      CXX=false "../glibc-${GLIBC_VER}/configure" "${GLIBC_OPTS[@]}"
       make -j"${JOBS}"
       make DESTDIR="${ROOTFS}" install
     popd >/dev/null
