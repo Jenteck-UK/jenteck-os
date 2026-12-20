@@ -86,8 +86,12 @@ build_base_system() (
     info "Building util-linux …"
     fetch "https://www.kernel.org/pub/linux/utils/util-linux/v${UTIL_LINUX_VER%.*}/util-linux-${UTIL_LINUX_VER}.tar.xz"
     xtract "util-linux-${UTIL_LINUX_VER}.tar.xz"
+    # Stage as the runner user. /lib already links to /usr/lib, so avoid
+    # relocating shared libraries through that alias during make install.
     pushd "${WORK}/util-linux-${UTIL_LINUX_VER}" >/dev/null
       ./configure --prefix=/usr --host="${TARGET}" --build="${MACHTYPE}" \
+        --bindir=/usr/bin --sbindir=/usr/sbin --libdir=/usr/lib \
+        --disable-makeinstall-chown --disable-makeinstall-setuid \
         --disable-chfn-chsh --disable-login --disable-nologin \
         --disable-su --disable-setpriv --disable-runuser \
         --disable-pylibmount --disable-liblastlog2 --disable-pam-lastlog2 --disable-static \
