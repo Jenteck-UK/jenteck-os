@@ -36,10 +36,15 @@ check_host_deps() {
 # ── Directory setup ──────────────────────────────────────────────────────────
 prepare_dirs() {
     banner "Preparing build directories"
-    mkdir -p "${BUILD_DIR}"/{sources,toolchain,work}
-    mkdir -p "${ROOTFS}"/{bin,sbin,lib,lib64,usr/{bin,sbin,lib,share},\
-        etc/{jenteck,flatpak/remotes.d},var/{lib/flatpak,log},\
-        proc,sys,dev,run,tmp,home,root,boot/grub,media,mnt}
+    local dir
+    for dir in "${BUILD_DIR}"/{sources,toolchain,work,rootfs,iso}; do
+        if ! mkdir -p "$dir" || [[ ! -w "$dir" || ! -x "$dir" ]]; then
+            die "Cannot write to $dir. Start at Phase 1 with JENTECK_BUILD_ROOT set to a fresh absolute path you own."
+        fi
+    done
+    mkdir -p "${ROOTFS}"/{bin,sbin,lib,lib64,usr/{bin,sbin,lib,share}} \
+        "${ROOTFS}"/{etc/{jenteck,flatpak/remotes.d},var/{lib/flatpak,log}} \
+        "${ROOTFS}"/{proc,sys,dev,run,tmp,home,root,boot/grub,media,mnt}
     mkdir -p "${ISO_STAGING}"/{boot/grub,EFI/BOOT,live}
     mkdir -p "${OUTPUT}"
     info "Directories ready."

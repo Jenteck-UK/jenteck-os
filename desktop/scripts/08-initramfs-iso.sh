@@ -71,6 +71,10 @@ mount -t overlay overlay \
     -o lowerdir=/mnt/lower,upperdir=/mnt/work/upper,workdir=/mnt/work/workdir \
     /newroot
 
+# Keep the read-only installation source visible after switch_root.
+mkdir -p /newroot/mnt/live
+mount -o bind /mnt/live /newroot/mnt/live || echo "Live installer source unavailable"
+
 # Move mounts into new root
 mount --move /proc  /newroot/proc  2>/dev/null
 mount --move /sys   /newroot/sys   2>/dev/null

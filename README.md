@@ -73,6 +73,20 @@ chmod +x build.sh
 
 ### 5. Resume an interrupted build
 
+Run the builder as your regular user. Phase 2 requires a completed Phase 1
+for the same architecture and build directory. If the previous build is
+unwritable or the target glibc headers are missing, start from Phase 1 in
+a fresh location. From the desktop or server directory, run
+
+```bash
+export JENTECK_BUILD_ROOT="$HOME/jenteck-build/${PWD##*/}"
+START_PHASE=1 ./build.sh x86_64
+```
+
+Keep the same absolute path for subsequent resumes. Use separate paths
+for desktop and server. The original build directory stays in place.
+
+
 ```bash
 START_PHASE=8 ./build.sh x86_64    # restart from X11 stack
 START_PHASE=9 ./build.sh x86_64    # restart from XFCE4

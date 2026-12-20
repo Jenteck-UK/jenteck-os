@@ -22,7 +22,9 @@ ARCH="${1:-x86_64}"
 
 JOBS="${JOBS:-$(nproc)}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BUILD_DIR="${SCRIPT_DIR}/build/${ARCH}"
+BUILD_ROOT="${JENTECK_BUILD_ROOT:-${SCRIPT_DIR}/build}"
+[[ "$BUILD_ROOT" == /* ]] || { echo "JENTECK_BUILD_ROOT must be an absolute path" >&2; exit 1; }
+BUILD_DIR="${BUILD_ROOT}/${ARCH}"
 ROOTFS="${BUILD_DIR}/rootfs"
 ISO_STAGING="${BUILD_DIR}/iso"
 OUTPUT="${SCRIPT_DIR}/output"
