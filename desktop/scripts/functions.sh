@@ -18,7 +18,7 @@ check_host_deps() {
     banner "Checking host dependencies"
     local deps=(
         # Core build tools
-        wget curl git build-essential bison flex texinfo gawk
+        wget curl rsync xz-utils bzip2 pkg-config git build-essential bison flex texinfo gawk
         bc cpio xorriso mtools genisoimage squashfs-tools
         dosfstools parted python3 python3-pip cmake ninja-build
         # Kernel & initramfs
@@ -69,9 +69,16 @@ prepare_dirs() {
 # ── Download helper ──────────────────────────────────────────────────────────
 fetch() {
     local url="$1" dest="${BUILD_DIR}/sources/$(basename "$1")"
-    [[ -f "$dest" ]] && { info "Already downloaded: $(basename "$1")"; return; }
+    [[ -s "$dest" ]] && { info "Already downloaded: $(basename "$1")"; return; }
     info "Downloading $(basename "$1") …"
-    wget -q --show-progress -O "$dest" "$url" || die "Failed to download $url"
+    local partial
+    partial=$(mktemp "${dest}.part.XXXXXXXX") || die "Cannot write to ${BUILD_DIR}/sources"
+    if wget -q --show-progress -O "$partial" "$url" && [[ -s "$partial" ]]; then
+        mv -fT "$partial" "$dest" || die "Cannot store $dest"
+    else
+        unlink "$partial"
+        die "Failed to download $url"
+    fi
 }
 
 # ── Extract helper ───────────────────────────────────────────────────────────

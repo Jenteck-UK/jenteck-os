@@ -82,7 +82,7 @@ EOF
     info "Building GRUB EFI image …"
     local GRUB_MODS="part_gpt part_msdos fat iso9660 squash4 normal boot \
         linux echo all_video gfxmenu gfxterm gfxterm_background \
-        loadenv loopback minicmd ext2 search test true gzio"
+        loadenv loopback minicmd ext2 search search_fs_file configfile test true gzio"
 
     local EMBED="${BUILD_DIR}/work/grub-embed.cfg"
     cat > "${EMBED}" << 'EOF2'

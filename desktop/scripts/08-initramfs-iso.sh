@@ -64,17 +64,24 @@ done
 # Mount squashfs as lower layer
 mount -t squashfs -o ro,loop /mnt/live/live/filesystem.squashfs /mnt/lower
 
+if [ ! -x /mnt/lower/sbin/init ]; then
+    echo "Cannot load live root filesystem"
+    exec /bin/sh
+fi
+
 # RAM overlay so the live system is writable
 mount -t tmpfs tmpfs /mnt/work
 mkdir -p /mnt/work/upper /mnt/work/workdir
 mount -t overlay overlay \
     -o lowerdir=/mnt/lower,upperdir=/mnt/work/upper,workdir=/mnt/work/workdir \
-    /newroot
+    /newroot || exec /bin/sh
 
 # Keep the read-only installation source visible after switch_root.
 mkdir -p /newroot/mnt/live
 mount -o bind /mnt/live /newroot/mnt/live || echo "Live installer source unavailable"
 
+# Ensure mount targets exist even when booting an older root image.
+mkdir -p /newroot/proc /newroot/sys /newroot/dev /newroot/run /newroot/tmp
 # Move mounts into new root
 mount --move /proc  /newroot/proc  2>/dev/null
 mount --move /sys   /newroot/sys   2>/dev/null
@@ -104,9 +111,8 @@ assemble_iso() {
     info "Creating squashfs (this may take a while) …"
     mksquashfs "${ROOTFS}" "${ISO_STAGING}/live/filesystem.squashfs" \
         -comp xz -Xbcj x86 \
-        -noappend -no-progress \
-        -e "${BUILD_DIR}" \
-        -e proc -e sys -e dev -e run -e tmp
+        -noappend -no-progress -wildcards \
+        -e 'proc/*' 'sys/*' 'dev/*' 'run/*' 'tmp/*'
     info "Squashfs size: $(du -sh "${ISO_STAGING}/live/filesystem.squashfs" | cut -f1)"
 
     # ── Assemble ISO with xorriso (UEFI + BIOS hybrid) ─────────────────────

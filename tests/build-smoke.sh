@@ -35,3 +35,21 @@ for edition in desktop server; do
         echo "PASS $edition $ARCH"
     done
 done
+
+for edition in desktop server; do
+    source "$edition/scripts/functions.sh"
+    BUILD_DIR="$scratch/$edition/download"
+    mkdir -p "$BUILD_DIR/sources"
+    url=https://example.invalid/package.tar
+    archive="$BUILD_DIR/sources/package.tar"
+    wget() { echo incomplete > "$4"; return 1; }
+    if (fetch "$url") >"$scratch/log" 2>&1; then exit 1; fi
+    [[ ! -e "$archive" ]]
+    : > "$archive"
+    wget() { echo complete > "$4"; }
+    fetch "$url"
+    grep -qx complete "$archive"
+    wget() { return 1; }
+    fetch "$url"
+    echo "PASS $edition download retry"
+done

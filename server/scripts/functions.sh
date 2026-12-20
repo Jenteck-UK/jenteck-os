@@ -17,7 +17,7 @@ die()    { echo -e "${RED}[✗]${RST} $*" >&2; exit 1; }
 check_host_deps() {
     banner "Checking host dependencies"
     local deps=(
-        wget curl xorriso mtools genisoimage grub-pc-bin grub-efi-amd64-bin
+        wget curl rsync xz-utils bzip2 pkg-config xorriso mtools genisoimage grub-pc-bin grub-efi-amd64-bin grub-efi-ia32-bin
         build-essential bison flex texinfo gawk libelf-dev libssl-dev bc
         cpio squashfs-tools dosfstools parted python3 git
     )
@@ -53,9 +53,16 @@ prepare_dirs() {
 # ── Download helper ──────────────────────────────────────────────────────────
 fetch() {
     local url="$1" dest="${BUILD_DIR}/sources/$(basename "$1")"
-    [[ -f "$dest" ]] && { info "Already downloaded: $(basename "$1")"; return; }
+    [[ -s "$dest" ]] && { info "Already downloaded: $(basename "$1")"; return; }
     info "Downloading $(basename "$1") …"
-    wget -q --show-progress -O "$dest" "$url" || die "Failed to download $url"
+    local partial
+    partial=$(mktemp "${dest}.part.XXXXXXXX") || die "Cannot write to ${BUILD_DIR}/sources"
+    if wget -q --show-progress -O "$partial" "$url" && [[ -s "$partial" ]]; then
+        mv -fT "$partial" "$dest" || die "Cannot store $dest"
+    else
+        unlink "$partial"
+        die "Failed to download $url"
+    fi
 }
 
 # ── Extract helper ───────────────────────────────────────────────────────────
