@@ -82,7 +82,7 @@ build_base_system() {
         --disable-chfn-chsh --disable-login --disable-nologin \
         --disable-su --disable-setpriv --disable-runuser \
         --disable-pylibmount --disable-liblastlog2 --disable-pam-lastlog2 --disable-static \
-        --without-python ADJTIME_PATH=/var/lib/hwclock/adjtime \
+        --without-python --without-ncurses ADJTIME_PATH=/var/lib/hwclock/adjtime \
         CC="${CROSS}-gcc" CFLAGS="${CF}"
       make -j"${JOBS}"
       make DESTDIR="${ROOTFS}" install
