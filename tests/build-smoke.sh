@@ -79,9 +79,6 @@ PC
         [[ "$flags" == *"-L$ROOTFS/usr/test/lib"* ]]
     )
     [[ "$PKG_CONFIG_PATH" == "$host" ]]
-    for option in --without-tinfo --without-ncursesw --without-ncurses; do
-        grep -qw -- "$option" "$edition/scripts/02-base-system.sh"
-    done
     sed -n '/^#!\/bin\/sh$/,/^EOF$/{ /^EOF$/!p; }' "$edition/scripts/08-initramfs-iso.sh" > "$scratch/init"
     test -s "$scratch/init"
     sh -n "$scratch/init"
@@ -103,4 +100,52 @@ for EDITION in server desktop server-core; do (
     }
     source ci/cloud-stage.sh > /dev/null
     echo "PASS $EDITION system dispatch"
+); done
+
+# Run the Base recipe offline. Capture the actual configure arguments so
+# options accidentally attached to another package cannot pass this test.
+for edition in desktop server; do (
+    source "$edition/scripts/functions.sh"
+    source "$edition/scripts/versions.sh"
+    source "$edition/scripts/02-base-system.sh"
+    ARCH=x86_64 JOBS=1
+    BUILD_DIR="$scratch/$edition/stage"
+    ROOTFS="$BUILD_DIR/rootfs"
+    ISO_STAGING="$BUILD_DIR/iso"
+    OUTPUT="$BUILD_DIR/output"
+    prepare_dirs
+    mkdir -p "$ROOTFS/usr/include" "$BUILD_DIR/toolchain/bin"
+    touch "$ROOTFS/usr/include/byteswap.h"
+    gcc="$BUILD_DIR/toolchain/bin/$ARCH-jenteck-linux-gnu-gcc"
+    cat > "$gcc" <<'GCC'
+#!/bin/bash
+if [[ $1 == -print-file-name=* ]]; then
+    echo "${0%/*}/${1#*=}"
+fi
+GCC
+    chmod +x "$gcc"
+    touch "$BUILD_DIR/toolchain/bin/"{libgcc_s.so.1,libstdc++.so.6}
+    fetch() { :; }
+    xtract() {
+        local dir="$BUILD_DIR/work/${1%.tar.*}"
+        mkdir -p "$dir"
+        touch "$dir/.config"
+        printf '%s\n' '#!/bin/bash' 'printf "%s\\n" "$@" > args' > "$dir/configure"
+        chmod +x "$dir/configure"
+    }
+    make() {
+        if [[ "${PWD##*/}" == util-linux-* && "${!#}" == install ]]; then
+            [[ "$1" == "DESTDIR=$ROOTFS" ]]
+            touch staged
+        fi
+    }
+    build_base_system
+    util="$BUILD_DIR/work/util-linux-$UTIL_LINUX_VER"
+    test -f "$util/staged"
+    for option in --disable-makeinstall-chown --disable-makeinstall-setuid \
+        --bindir=/usr/bin --sbindir=/usr/sbin --libdir=/usr/lib \
+        --without-tinfo --without-ncursesw --without-ncurses; do
+        grep -Fxq -- "$option" "$util/args" || die "Missing util-linux option $option"
+    done
+    echo "PASS $edition unprivileged util-linux staging"
 ); done
