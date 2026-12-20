@@ -53,3 +53,54 @@ for edition in desktop server; do
     fetch "$url"
     echo "PASS $edition download retry"
 done
+
+# Model the runner's ncurses installation without requiring it on the host.
+for edition in desktop server; do (
+    source "$edition/scripts/functions.sh"
+    source "$edition/scripts/02-base-system.sh"
+    ROOTFS="$scratch/$edition/x86_64/rootfs"
+    host="$scratch/$edition/host"
+    target="$ROOTFS/usr/lib/pkgconfig"
+    mkdir -p "$host" "$target"
+    cat > "$host/tinfo.pc" <<'PC'
+Name: tinfo
+Description: host-only test package
+Version: 1
+Libs: -ltinfo
+PC
+    sed 's/tinfo/target-test/g; s|-ltarget-test|-L/usr/test/lib -ltarget-test|' \
+        "$host/tinfo.pc" > "$target/target-test.pc"
+    export PKG_CONFIG_PATH="$host"
+    pkg-config --exists tinfo
+    (
+        target_packages
+        if pkg-config --exists tinfo; then exit 1; fi
+        flags=$(pkg-config --libs target-test)
+        [[ "$flags" == *"-L$ROOTFS/usr/test/lib"* ]]
+    )
+    [[ "$PKG_CONFIG_PATH" == "$host" ]]
+    for option in --without-tinfo --without-ncursesw --without-ncurses; do
+        grep -qw -- "$option" "$edition/scripts/02-base-system.sh"
+    done
+    sed -n '/^#!\/bin\/sh$/,/^EOF$/{ /^EOF$/!p; }' "$edition/scripts/08-initramfs-iso.sh" > "$scratch/init"
+    test -s "$scratch/init"
+    sh -n "$scratch/init"
+    echo "PASS $edition cross dependencies and early init"
+); done
+
+# Exercise the real CI dispatcher without running the compiler or using sudo.
+for EDITION in server desktop server-core; do (
+    export EDITION ARCH=x86_64 STAGE=system JENTECK_BUILD_ROOT="$scratch"
+    unset JENTECK_SERVER_CORE
+    bash() {
+        [[ "$1" == "${EDITION%-core}/build.sh" && "$2" == "$ARCH" ]]
+        [[ "$START_PHASE:$END_PHASE" == 4:7 ]]
+        if [[ "$EDITION" == server-core ]]; then
+            [[ "$JENTECK_SERVER_CORE" == 1 ]]
+        else
+            [[ -z "${JENTECK_SERVER_CORE:-}" ]]
+        fi
+    }
+    source ci/cloud-stage.sh > /dev/null
+    echo "PASS $EDITION system dispatch"
+); done

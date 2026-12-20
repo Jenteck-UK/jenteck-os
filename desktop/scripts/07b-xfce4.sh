@@ -11,7 +11,8 @@
 #    → LightDM → GTK greeter → Jenteck theme
 # =============================================================================
 
-build_xfce4() {
+build_xfce4() (
+    target_packages
     banner "Phase 7b — Building XFCE4 Desktop Environment"
     local WORK="${BUILD_DIR}/work"
     local TARGET
@@ -181,13 +182,14 @@ build_xfce4() {
     xbuild "xfce4-taskmanager-${XFCE4_TASKMANAGER_VER}"
 
     info "✔ XFCE4 components installed."
-}
+)
 
 # =============================================================================
 #  LightDM display manager
 # =============================================================================
 
-build_lightdm() {
+build_lightdm() (
+    target_packages
     banner "Phase 7c — LightDM Display Manager"
     local WORK="${BUILD_DIR}/work"
     local TARGET
@@ -278,7 +280,7 @@ XSESS
     mkdir -p "${SYSROOT}/run/lightdm"
 
     info "✔ LightDM installed."
-}
+)
 
 # =============================================================================
 #  Jenteck XFCE4 theme, branding & default config
@@ -638,6 +640,8 @@ fi
 EOF
 
     # ── LightDM → start at boot via init ─────────────────────────────────────
+    # The live squashfs is root-owned. Set ownership on the writable overlay before login.
+    sed -i '/^exec \/bin\/bash --login/i chown -R 1000:1000 /home/jenteck' "${SYSROOT}/sbin/init"
     # Patch /sbin/init to start LightDM instead of plain shell
     sed -i 's|exec /bin/bash --login.*|# Start X / LightDM\nexec /usr/sbin/lightdm|' \
         "${SYSROOT}/sbin/init"

@@ -119,10 +119,11 @@ EOF2
     # ── GRUB BIOS El Torito image (cdboot.img + core.img) ─────────────────
     info "Building GRUB BIOS El Torito image …"
     grub-mkimage \
+        --config="${EMBED}" \
         --format=i386-pc-eltorito \
         --output="${ISO_STAGING}/boot/grub/eltorito.img" \
         --prefix="/boot/grub" \
-        biosdisk iso9660 ${GRUB_MODS}
+        biosdisk ${GRUB_MODS}
 
     # Copy BIOS GRUB modules
     cp -r /usr/lib/grub/i386-pc "${GRUB_DIR}/"

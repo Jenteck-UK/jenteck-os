@@ -2,15 +2,15 @@
 # =============================================================================
 #  Phase 7a — X11 Display Stack
 #  Build order (each depends on the previous):
-#    zlib → expat → openssl → libffi → pcre2
+#    X11 protocol and libraries
 #    → freetype2 → fontconfig → libpng → libjpeg → harfbuzz
 #    → pixman → cairo → fribidi → pango → atk → gdk-pixbuf → gtk3
-#    → xorgproto → libxcb → libX11 + extensions
 #    → libxkbcommon → libpciaccess → libdrm → Mesa
 #    → Xorg server
 # =============================================================================
 
-build_x11_stack() {
+build_x11_stack() (
+    target_packages
     banner "Phase 7a — Building X11 Display Stack"
     local WORK="${BUILD_DIR}/work"
     local TARGET
@@ -46,38 +46,57 @@ build_x11_stack() {
         popd >/dev/null
     }
 
-    # ── Primitive libs ───────────────────────────────────────────────────────
-    info "zlib ${ZLIB_VER}"
-    fetch "https://zlib.net/zlib-${ZLIB_VER}.tar.gz"
-    xtract "zlib-${ZLIB_VER}.tar.gz"
-    pushd "${WORK}/zlib-${ZLIB_VER}" >/dev/null
-    CC="${CROSS}gcc" ./configure --prefix=/usr --shared
-    make -j"${JOBS}"; make DESTDIR="${SYSROOT}" install
-    popd >/dev/null
+    # ── X11 protocol headers ─────────────────────────────────────────────────
+    info "xcb-proto"
+    fetch "${XORG_MIRROR}/proto/xcb-proto-1.17.0.tar.xz"
+    xtract "xcb-proto-1.17.0.tar.xz"
+    xbuild "xcb-proto-1.17.0"
 
-    info "expat ${EXPAT_VER}"
-    fetch "https://github.com/libexpat/libexpat/releases/download/R_${EXPAT_VER//./_}/expat-${EXPAT_VER}.tar.xz"
-    xtract "expat-${EXPAT_VER}.tar.xz"
-    xbuild "expat-${EXPAT_VER}"
+    info "libxcb ${LIBXCB_VER}"
+    fetch "${XORG_MIRROR}/lib/libxcb-${LIBXCB_VER}.tar.xz"
+    xtract "libxcb-${LIBXCB_VER}.tar.xz"
+    xbuild "libxcb-${LIBXCB_VER}" --without-doxygen --disable-xdm-auth
 
-    info "libffi ${LIBFFI_VER}"
-    fetch "https://github.com/libffi/libffi/releases/download/v${LIBFFI_VER}/libffi-${LIBFFI_VER}.tar.gz"
-    xtract "libffi-${LIBFFI_VER}.tar.gz"
-    xbuild "libffi-${LIBFFI_VER}" --disable-docs
+    # xcb utilities
+    for pkg in \
+        "xcb-util-${XCBUTIL_VER}|${XORG_MIRROR}/lib/xcb-util-${XCBUTIL_VER}.tar.xz" \
+        "xcb-util-wm-${XCBUTIL_WM_VER}|${XORG_MIRROR}/lib/xcb-util-wm-${XCBUTIL_WM_VER}.tar.xz" \
+        "xcb-util-keysyms-${XCBUTIL_KEYSYMS_VER}|${XORG_MIRROR}/lib/xcb-util-keysyms-${XCBUTIL_KEYSYMS_VER}.tar.xz" \
+        "xcb-util-image-${XCBUTIL_IMAGE_VER}|${XORG_MIRROR}/lib/xcb-util-image-${XCBUTIL_IMAGE_VER}.tar.xz" \
+        "xcb-util-renderutil-${XCBUTIL_RENDERUTIL_VER}|${XORG_MIRROR}/lib/xcb-util-renderutil-${XCBUTIL_RENDERUTIL_VER}.tar.xz"
+    do
+        local name="${pkg%%|*}" url="${pkg##*|}"
+        info "${name}"
+        fetch "$url"
+        xtract "$(basename "$url")"
+        xbuild "${name}"
+    done
 
-    info "PCRE2 ${PCRE2_VER}"
-    fetch "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-${PCRE2_VER}/pcre2-${PCRE2_VER}.tar.bz2"
-    xtract "pcre2-${PCRE2_VER}.tar.bz2"
-    xbuild "pcre2-${PCRE2_VER}" --enable-pcre2-8 --enable-pcre2-16 --enable-unicode
+    # Core X11 libs
+    for pkg in \
+        "libX11-${LIBX11_VER}|${XORG_MIRROR}/lib/libX11-${LIBX11_VER}.tar.xz" \
+        "libXext-${LIBXEXT_VER}|${XORG_MIRROR}/lib/libXext-${LIBXEXT_VER}.tar.xz" \
+        "libXrender-${LIBXRENDER_VER}|${XORG_MIRROR}/lib/libXrender-${LIBXRENDER_VER}.tar.xz" \
+        "libXfixes-${LIBXFIXES_VER}|${XORG_MIRROR}/lib/libXfixes-${LIBXFIXES_VER}.tar.xz" \
+        "libXrandr-${LIBXRANDR_VER}|${XORG_MIRROR}/lib/libXrandr-${LIBXRANDR_VER}.tar.xz" \
+        "libXcomposite-${LIBXCOMPOSITE_VER}|${XORG_MIRROR}/lib/libXcomposite-${LIBXCOMPOSITE_VER}.tar.xz" \
+        "libXdamage-${LIBXDAMAGE_VER}|${XORG_MIRROR}/lib/libXdamage-${LIBXDAMAGE_VER}.tar.xz" \
+        "libXi-${LIBXI_VER}|${XORG_MIRROR}/lib/libXi-${LIBXI_VER}.tar.xz" \
+        "libxkbfile-${LIBXKBFILE_VER}|${XORG_MIRROR}/lib/libxkbfile-${LIBXKBFILE_VER}.tar.xz"
+    do
+        local name="${pkg%%|*}" url="${pkg##*|}"
+        info "${name}"
+        fetch "$url"
+        xtract "$(basename "$url")"
+        xbuild "${name}"
+    done
 
-    info "OpenSSL ${OPENSSL_VER}"
-    fetch "https://www.openssl.org/source/openssl-${OPENSSL_VER}.tar.gz"
-    xtract "openssl-${OPENSSL_VER}.tar.gz"
-    pushd "${WORK}/openssl-${OPENSSL_VER}" >/dev/null
-    local SSL_ARCH; [[ "$ARCH" == "x86_64" ]] && SSL_ARCH="linux-x86_64" || SSL_ARCH="linux-elf"
-    CC="${CROSS}gcc" ./Configure "${SSL_ARCH}" --prefix=/usr --openssldir=/etc/ssl shared
-    make -j"${JOBS}"; make DESTDIR="${SYSROOT}" install_sw
-    popd >/dev/null
+    info "libxkbcommon ${LIBXKBCOMMON_VER}"
+    fetch "https://xkbcommon.org/download/libxkbcommon-${LIBXKBCOMMON_VER}.tar.xz"
+    xtract "libxkbcommon-${LIBXKBCOMMON_VER}.tar.xz"
+    mbuild "libxkbcommon-${LIBXKBCOMMON_VER}" \
+        -Denable-docs=false -Denable-wayland=false \
+        -Denable-xkbregistry=false
 
     # ── Image / font libs ────────────────────────────────────────────────────
     info "libpng ${LIBPNG_VER}"
@@ -163,63 +182,6 @@ build_x11_stack() {
         -Dprint_backends=file \
         -Dcolord=no -Dcloudproviders=false
 
-    # ── X11 protocol headers ─────────────────────────────────────────────────
-    info "xorgproto ${XORGPROTO_VER}"
-    fetch "${XORG_MIRROR}/proto/xorgproto-${XORGPROTO_VER}.tar.xz"
-    xtract "xorgproto-${XORGPROTO_VER}.tar.xz"
-    mbuild "xorgproto-${XORGPROTO_VER}"
-
-    info "xcb-proto"
-    fetch "${XORG_MIRROR}/proto/xcb-proto-1.17.0.tar.xz"
-    xtract "xcb-proto-1.17.0.tar.xz"
-    xbuild "xcb-proto-1.17.0"
-
-    info "libxcb ${LIBXCB_VER}"
-    fetch "${XORG_MIRROR}/lib/libxcb-${LIBXCB_VER}.tar.xz"
-    xtract "libxcb-${LIBXCB_VER}.tar.xz"
-    xbuild "libxcb-${LIBXCB_VER}" --without-doxygen
-
-    # xcb utilities
-    for pkg in \
-        "xcb-util-${XCBUTIL_VER}|${XORG_MIRROR}/lib/xcb-util-${XCBUTIL_VER}.tar.xz" \
-        "xcb-util-wm-${XCBUTIL_WM_VER}|${XORG_MIRROR}/lib/xcb-util-wm-${XCBUTIL_WM_VER}.tar.xz" \
-        "xcb-util-keysyms-${XCBUTIL_KEYSYMS_VER}|${XORG_MIRROR}/lib/xcb-util-keysyms-${XCBUTIL_KEYSYMS_VER}.tar.xz" \
-        "xcb-util-image-${XCBUTIL_IMAGE_VER}|${XORG_MIRROR}/lib/xcb-util-image-${XCBUTIL_IMAGE_VER}.tar.xz" \
-        "xcb-util-renderutil-${XCBUTIL_RENDERUTIL_VER}|${XORG_MIRROR}/lib/xcb-util-renderutil-${XCBUTIL_RENDERUTIL_VER}.tar.xz"
-    do
-        local name="${pkg%%|*}" url="${pkg##*|}"
-        info "${name}"
-        fetch "$url"
-        xtract "$(basename "$url")"
-        xbuild "${name}"
-    done
-
-    # Core X11 libs
-    for pkg in \
-        "libX11-${LIBX11_VER}|${XORG_MIRROR}/lib/libX11-${LIBX11_VER}.tar.xz" \
-        "libXext-${LIBXEXT_VER}|${XORG_MIRROR}/lib/libXext-${LIBXEXT_VER}.tar.xz" \
-        "libXrender-${LIBXRENDER_VER}|${XORG_MIRROR}/lib/libXrender-${LIBXRENDER_VER}.tar.xz" \
-        "libXrandr-${LIBXRANDR_VER}|${XORG_MIRROR}/lib/libXrandr-${LIBXRANDR_VER}.tar.xz" \
-        "libXfixes-${LIBXFIXES_VER}|${XORG_MIRROR}/lib/libXfixes-${LIBXFIXES_VER}.tar.xz" \
-        "libXcomposite-${LIBXCOMPOSITE_VER}|${XORG_MIRROR}/lib/libXcomposite-${LIBXCOMPOSITE_VER}.tar.xz" \
-        "libXdamage-${LIBXDAMAGE_VER}|${XORG_MIRROR}/lib/libXdamage-${LIBXDAMAGE_VER}.tar.xz" \
-        "libXi-${LIBXI_VER}|${XORG_MIRROR}/lib/libXi-${LIBXI_VER}.tar.xz" \
-        "libxkbfile-${LIBXKBFILE_VER}|${XORG_MIRROR}/lib/libxkbfile-${LIBXKBFILE_VER}.tar.xz"
-    do
-        local name="${pkg%%|*}" url="${pkg##*|}"
-        info "${name}"
-        fetch "$url"
-        xtract "$(basename "$url")"
-        xbuild "${name}"
-    done
-
-    info "libxkbcommon ${LIBXKBCOMMON_VER}"
-    fetch "https://xkbcommon.org/download/libxkbcommon-${LIBXKBCOMMON_VER}.tar.xz"
-    xtract "libxkbcommon-${LIBXKBCOMMON_VER}.tar.xz"
-    mbuild "libxkbcommon-${LIBXKBCOMMON_VER}" \
-        -Denable-docs=false -Denable-wayland=false \
-        -Denable-xkbregistry=false
-
     # ── DRM / Mesa ───────────────────────────────────────────────────────────
     info "libpciaccess ${LIBPCIACCESS_VER}"
     fetch "${XORG_MIRROR}/lib/libpciaccess-${LIBPCIACCESS_VER}.tar.xz"
@@ -235,7 +197,7 @@ build_x11_stack() {
         -Dtests=false -Dman-pages=disabled
 
     info "Mesa ${MESA_VER} (software + basic DRI — takes a while)"
-    fetch "https://mesa.freedesktop.org/archive/mesa-${MESA_VER}.tar.xz"
+    fetch "https://archive.mesa3d.org/older-versions/24.x/mesa-${MESA_VER}.tar.xz"
     xtract "mesa-${MESA_VER}.tar.xz"
     mbuild "mesa-${MESA_VER}" \
         -Dgallium-drivers=softpipe,svga,r300,r600,radeonsi,nouveau,iris,crocus,i915,swrast \
@@ -326,4 +288,4 @@ EOF
     cp "${BUILD_DIR}/sources/NotoSans-Regular.ttf" "${SYSROOT}/usr/share/fonts/noto/"
 
     info "✔ X11 display stack complete."
-}
+)

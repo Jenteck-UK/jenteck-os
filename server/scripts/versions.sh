@@ -45,3 +45,10 @@ GRUB_MIRROR="https://ftp.gnu.org/gnu/grub"
 GLIB_MIRROR="https://download.gnome.org/sources/glib/2.80"
 FLATPAK_MIRROR="https://github.com/flatpak/flatpak/releases/download/${FLATPAK_VER}"
 OSTREE_MIRROR="https://github.com/ostreedev/ostree/releases/download/v${OSTREE_VER}"
+
+# D-Bus and GLib prerequisites
+EXPAT_VER="2.6.2"
+ZLIB_VER="1.3.1"
+LIBFFI_VER="3.4.6"
+PCRE2_VER="10.43"
+OPENSSL_VER="3.3.1"

@@ -18,7 +18,7 @@ check_host_deps() {
     banner "Checking host dependencies"
     local deps=(
         wget curl rsync xz-utils bzip2 pkg-config xorriso mtools genisoimage grub-pc-bin grub-efi-amd64-bin grub-efi-ia32-bin
-        build-essential bison flex texinfo gawk libelf-dev libssl-dev bc
+        build-essential gettext kmod libglib2.0-dev-bin gperf python3-setuptools bison flex texinfo gawk libelf-dev libssl-dev bc
         cpio squashfs-tools dosfstools parted python3 python3-pip git
         meson ninja-build grub-common grub2-common
     )
@@ -32,6 +32,16 @@ check_host_deps() {
         sudo apt-get install -y "${missing[@]}"
     fi
     info "All host dependencies satisfied."
+}
+
+# Restrict dependency discovery to installed target packages. Run inside
+# a subshell so native tools (especially the kernel build) keep host defaults.
+target_packages() {
+    export PKG_CONFIG_PATH=""
+    export PKG_CONFIG_LIBDIR="${ROOTFS}/usr/lib/pkgconfig:${ROOTFS}/usr/share/pkgconfig"
+    export PKG_CONFIG_SYSROOT_DIR="${ROOTFS}"
+    export PKG_CONFIG=pkg-config
+    unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH LIBRARY_PATH
 }
 
 # ── Directory setup ──────────────────────────────────────────────────────────

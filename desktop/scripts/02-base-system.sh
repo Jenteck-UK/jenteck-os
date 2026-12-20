@@ -26,7 +26,8 @@ merge_usr() (
     done
 )
 
-build_base_system() {
+build_base_system() (
+    target_packages
     banner "Phase 2 — Building Base System"
     local WORK="${BUILD_DIR}/work"
     local TARGET
@@ -46,6 +47,14 @@ build_base_system() {
         die "Cannot use byteswap.h in ${ROOTFS}/usr/include. Rebuild Phase 1 with a fresh JENTECK_BUILD_ROOT."
     fi
     merge_usr
+    # The final cross compiler installs shared runtimes under its own prefix.
+    local lib src
+    for lib in libgcc_s.so.1 libstdc++.so.6; do
+        src=$("${CROSS}-gcc" -print-file-name="$lib")
+        [[ "$src" == "${BUILD_DIR}/toolchain/"* && -f "$src" ]] ||
+            die "Missing target runtime $lib from final GCC"
+        install -m 755 "$src" "${ROOTFS}/usr/lib/$lib"
+    done
     local busybox_args=(ARCH="${ARCH}" CROSS_COMPILE="${CROSS}-" CONFIG_SYSROOT="${ROOTFS}")
     info "Building BusyBox …"
     fetch "${BUSYBOX_MIRROR}/busybox-${BUSYBOX_VER}.tar.bz2"
@@ -82,7 +91,8 @@ build_base_system() {
         --disable-chfn-chsh --disable-login --disable-nologin \
         --disable-su --disable-setpriv --disable-runuser \
         --disable-pylibmount --disable-liblastlog2 --disable-pam-lastlog2 --disable-static \
-        --without-python --without-ncurses ADJTIME_PATH=/var/lib/hwclock/adjtime \
+        --without-python --without-ncurses --without-ncursesw --without-tinfo \
+        ADJTIME_PATH=/var/lib/hwclock/adjtime \
         CC="${CROSS}-gcc" CFLAGS="${CF}"
       make -j"${JOBS}"
       make DESTDIR="${ROOTFS}" install
@@ -90,11 +100,11 @@ build_base_system() {
 
     # ── 2.4 e2fsprogs ───────────────────────────────────────────────────────
     info "Building e2fsprogs …"
-    fetch "https://downloads.sourceforge.net/project/e2fsprogs/e2fsprogs/v${E2FSPROGS_VER}/e2fsprogs-${E2FSPROGS_VER}.tar.gz"
+    fetch "https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v${E2FSPROGS_VER}/e2fsprogs-${E2FSPROGS_VER}.tar.gz"
     xtract "e2fsprogs-${E2FSPROGS_VER}.tar.gz"
     pushd "${WORK}/e2fsprogs-${E2FSPROGS_VER}" >/dev/null
       ./configure --prefix=/usr --host="${TARGET}" --build="${MACHTYPE}" \
-        --sysconfdir=/etc --enable-elf-shlibs \
+        --sysconfdir=/etc --enable-elf-shlibs --disable-nls --disable-fuse2fs \
         --disable-libblkid --disable-libuuid --disable-uuidd --disable-fsck \
         CC="${CROSS}-gcc" CFLAGS="${CF}"
       make -j"${JOBS}"
@@ -103,10 +113,10 @@ build_base_system() {
 
     # ── 2.5 kmod ────────────────────────────────────────────────────────────
     info "Building kmod …"
-    fetch "https://mirrors.edge.kernel.org/pub/linux/utils/kernel/kmod/kmod-${KMOD_VER}.tar.xz"
+    fetch "https://www.kernel.org/pub/linux/utils/kernel/kmod/kmod-${KMOD_VER}.tar.xz"
     xtract "kmod-${KMOD_VER}.tar.xz"
     pushd "${WORK}/kmod-${KMOD_VER}" >/dev/null
-      ./configure --prefix=/usr --host="${TARGET}" --build="${MACHTYPE}" \
+      ./configure --disable-manpages --prefix=/usr --host="${TARGET}" --build="${MACHTYPE}" \
         CC="${CROSS}-gcc" CFLAGS="${CF}"
       make -j"${JOBS}"
       make DESTDIR="${ROOTFS}" install
@@ -130,4 +140,4 @@ build_base_system() {
     chmod 1777 "${ROOTFS}/tmp"
 
     info "✔ Base system complete."
-}
+)

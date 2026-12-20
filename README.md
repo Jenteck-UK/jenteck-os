@@ -69,7 +69,7 @@ To limit parallel compilation, use a command such as
 
 ## Free cloud builds
 
-Open [Actions → Jenteck OS Cloud Build](https://github.com/Jenteck-UK/jenteck-os/actions/workflows/cloud-build.yml), select **Run workflow**, then choose an edition and architecture. Start with Server / x86_64. Enable **publish** only if you want an experimental prerelease after a successful build on main.
+Open [Actions → Jenteck OS Cloud Build](https://github.com/Jenteck-UK/jenteck-os/actions/workflows/cloud-build.yml), select **Run workflow**, then choose an edition and architecture. For a first boot test choose `server-core` and `x86_64`. This optional console image skips Flatpak and retains the LFS compiler, Base, kernel, bootloader, configuration and ISO steps. The regular `server` and `desktop` builds still request Flatpak. Their dependency chains remain experimental. Flatpak is configured for per-user operation because the image lacks the polkit system helper. Start a fresh workflow after changing build scripts because rerunning an old job uses its original commit. Enable **publish** only if you want an experimental prerelease after a successful build on main.
 
 The manual workflow only runs in this canonical public repository and uses standard `ubuntu-24.04` runners (no larger runners, paid services, or external credentials). GitHub's standard public-runner usage is free; keep the repository public and avoid enabling paid storage. See [GitHub Actions billing](https://docs.github.com/en/actions/concepts/billing-and-usage).
 

@@ -11,6 +11,13 @@ ar      = 'i686-jenteck-linux-gnu-ar'
 strip   = 'i686-jenteck-linux-gnu-strip'
 pkgconfig = 'pkg-config'
 
+[properties]
+needs_exe_wrapper = true
+have_c99_vsnprintf = true
+have_c99_snprintf = true
+have_unix98_printf = true
+
 [built-in options]
+libdir = 'lib'
 c_args   = ['-O2', '-pipe', '-m32']
 cpp_args = ['-O2', '-pipe', '-m32']

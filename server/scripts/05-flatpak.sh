@@ -5,7 +5,8 @@
 #                    xdg-dbus-proxy → ostree → flatpak
 # =============================================================================
 
-install_flatpak() {
+install_flatpak() (
+    target_packages
     banner "Phase 5 — Building Flatpak Stack"
     local WORK="${BUILD_DIR}/work"
     local TARGET
@@ -13,10 +14,42 @@ install_flatpak() {
                                || TARGET="i686-jenteck-linux-gnu"
     export PATH="${BUILD_DIR}/toolchain/bin:${PATH}"
     local CROSS="${BUILD_DIR}/toolchain/bin/${TARGET}-"
-    local PKG_CONFIG_PATH="${ROOTFS}/usr/lib/pkgconfig:${ROOTFS}/usr/share/pkgconfig"
     local COMMON_FLAGS="--prefix=/usr --host=${TARGET} --build=${MACHTYPE}
-        CC=${CROSS}gcc CXX=${CROSS}g++ PKG_CONFIG_PATH=${PKG_CONFIG_PATH}
-        PKG_CONFIG_LIBDIR=${ROOTFS}/usr/lib/pkgconfig"
+        CC=${CROSS}gcc CXX=${CROSS}g++"
+
+    # Both editions need these libraries before D-Bus and GLib.
+    build_prerequisite() {
+        local dir="$1"
+        shift
+        pushd "${WORK}/$dir" >/dev/null
+        ./configure ${COMMON_FLAGS} --disable-static "$@"
+        make -j"${JOBS}"
+        make DESTDIR="${ROOTFS}" install
+        popd >/dev/null
+    }
+
+    info "zlib ${ZLIB_VER}"
+    fetch "https://zlib.net/fossils/zlib-${ZLIB_VER}.tar.gz"
+    xtract "zlib-${ZLIB_VER}.tar.gz"
+    pushd "${WORK}/zlib-${ZLIB_VER}" >/dev/null
+    CC="${CROSS}gcc" ./configure --prefix=/usr --shared
+    make -j"${JOBS}"; make DESTDIR="${ROOTFS}" install
+    popd >/dev/null
+
+    info "expat ${EXPAT_VER}"
+    fetch "https://github.com/libexpat/libexpat/releases/download/R_${EXPAT_VER//./_}/expat-${EXPAT_VER}.tar.xz"
+    xtract "expat-${EXPAT_VER}.tar.xz"
+    build_prerequisite "expat-${EXPAT_VER}"
+
+    info "libffi ${LIBFFI_VER}"
+    fetch "https://github.com/libffi/libffi/releases/download/v${LIBFFI_VER}/libffi-${LIBFFI_VER}.tar.gz"
+    xtract "libffi-${LIBFFI_VER}.tar.gz"
+    build_prerequisite "libffi-${LIBFFI_VER}" --disable-docs
+
+    info "PCRE2 ${PCRE2_VER}"
+    fetch "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-${PCRE2_VER}/pcre2-${PCRE2_VER}.tar.bz2"
+    xtract "pcre2-${PCRE2_VER}.tar.bz2"
+    build_prerequisite "pcre2-${PCRE2_VER}" --enable-pcre2-8 --enable-pcre2-16 --enable-unicode
 
     # ── 5.1 D-Bus ────────────────────────────────────────────────────────────
     info "Building D-Bus ${DBUS_VER} …"
@@ -36,13 +69,11 @@ install_flatpak() {
     fetch "${GLIB_MIRROR}/glib-${GLIB_VER}.tar.xz"
     xtract "glib-${GLIB_VER}.tar.xz"
     pushd "${WORK}/glib-${GLIB_VER}" >/dev/null
-      # GLib uses Meson — install it on host if missing
-      command -v meson >/dev/null 2>&1 || pip3 install meson ninja --quiet
       meson setup builddir \
         --prefix=/usr \
         --cross-file="${SCRIPT_DIR}/config/meson-cross-${ARCH}.txt" \
         --buildtype=release \
-        -Dtests=false -Dinstalled_tests=false
+        -Dtests=false -Dinstalled_tests=false -Dintrospection=disabled -Dlibmount=enabled
       DESTDIR="${ROOTFS}" ninja -C builddir install
     popd >/dev/null
 
@@ -55,6 +86,15 @@ install_flatpak() {
         --disable-static --without-python --without-readline
       make -j"${JOBS}"
       make DESTDIR="${ROOTFS}" install
+    popd >/dev/null
+
+    info "Building libcap for bubblewrap"
+    fetch "https://www.kernel.org/pub/linux/libs/security/linux-privs/libcap2/libcap-2.70.tar.xz"
+    xtract "libcap-2.70.tar.xz"
+    pushd "${WORK}/libcap-2.70" >/dev/null
+      local cap_flags=(CROSS_COMPILE="${CROSS}" BUILD_CC=gcc prefix=/usr lib=lib GOLANG=no)
+      make -C libcap "${cap_flags[@]}"
+      make -C libcap "${cap_flags[@]}" DESTDIR="${ROOTFS}" install
     popd >/dev/null
 
     # ── 5.4 bubblewrap ───────────────────────────────────────────────────────
@@ -81,6 +121,55 @@ install_flatpak() {
       DESTDIR="${ROOTFS}" ninja -C builddir install
     popd >/dev/null
 
+    # Target dependencies required by OSTree and Flatpak. Keep helper tools
+    # built for the runner separate from libraries installed into ROOTFS.
+    autotools_dep() {
+        local url="$1" dir="$2"
+        shift 2
+        fetch "$url"
+        xtract "${url##*/}"
+        build_prerequisite "$dir" "$@"
+    }
+    meson_dep() {
+        local url="$1" dir="$2"
+        shift 2
+        fetch "$url"
+        xtract "${url##*/}"
+        pushd "${WORK}/$dir" >/dev/null
+        meson setup builddir --prefix=/usr --buildtype=release \
+            --cross-file="${SCRIPT_DIR}/config/meson-cross-${ARCH}.txt" "$@"
+        DESTDIR="${ROOTFS}" ninja -C builddir install
+        popd >/dev/null
+    }
+
+    autotools_dep https://github.com/tukaani-project/xz/releases/download/v5.6.3/xz-5.6.3.tar.xz xz-5.6.3 --disable-nls
+    fetch "https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_VER}/openssl-${OPENSSL_VER}.tar.gz"
+    xtract "openssl-${OPENSSL_VER}.tar.gz"
+    pushd "${WORK}/openssl-${OPENSSL_VER}" >/dev/null
+      local ssl_arch=linux-x86_64
+      if [[ "$ARCH" == i686 ]]; then ssl_arch=linux-elf; fi
+      ./Configure "$ssl_arch" --cross-compile-prefix="${CROSS}" --prefix=/usr \
+          --openssldir=/etc/ssl --libdir=lib shared no-tests
+      make -j"${JOBS}"
+      make DESTDIR="${ROOTFS}" install_sw
+    popd >/dev/null
+    autotools_dep https://curl.se/download/curl-8.11.1.tar.xz curl-8.11.1 --with-openssl --without-libpsl
+    autotools_dep https://github.com/libarchive/libarchive/releases/download/v3.7.7/libarchive-3.7.7.tar.xz libarchive-3.7.7 --without-xml2
+    autotools_dep https://github.com/seccomp/libseccomp/releases/download/v2.5.5/libseccomp-2.5.5.tar.gz libseccomp-2.5.5
+    autotools_dep https://www.gnupg.org/ftp/gcrypt/libgpg-error/libgpg-error-1.50.tar.bz2 libgpg-error-1.50 --disable-nls
+    autotools_dep https://www.gnupg.org/ftp/gcrypt/libassuan/libassuan-2.5.7.tar.bz2 libassuan-2.5.7
+    autotools_dep https://www.gnupg.org/ftp/gcrypt/gpgme/gpgme-1.23.2.tar.bz2 gpgme-1.23.2 --enable-languages=cl --disable-gpg-test
+    autotools_dep https://pyyaml.org/download/libyaml/yaml-0.2.5.tar.gz yaml-0.2.5
+    meson_dep https://github.com/libfuse/libfuse/releases/download/fuse-3.16.2/fuse-3.16.2.tar.gz fuse-3.16.2 \
+        -Duseroot=false -Dtests=false -Dexamples=false -Dudevrulesdir=/usr/lib/udev/rules.d
+    meson_dep https://download.gnome.org/sources/json-glib/1.8/json-glib-1.8.0.tar.xz json-glib-1.8.0 \
+        -Dtests=false -Dintrospection=disabled -Dgtk_doc=disabled
+    meson_dep https://github.com/hughsie/libxmlb/releases/download/0.3.19/libxmlb-0.3.19.tar.xz libxmlb-0.3.19 \
+        -Dgtkdoc=false -Dintrospection=false -Dtests=false -Dzstd=disabled
+    meson_dep https://github.com/ximion/appstream/archive/refs/tags/v1.0.3.tar.gz appstream-1.0.3 \
+        -Dstemming=false -Dsystemd=false -Dgir=false -Dsvg-support=false \
+        -Dzstd-support=false -Dapidocs=false -Dinstall-docs=false
+
     # ── 5.6 OSTree ───────────────────────────────────────────────────────────
     info "Building OSTree ${OSTREE_VER} …"
     fetch "${OSTREE_MIRROR}/libostree-${OSTREE_VER}.tar.xz"
@@ -88,7 +177,7 @@ install_flatpak() {
     pushd "${WORK}/libostree-${OSTREE_VER}" >/dev/null
       ./configure ${COMMON_FLAGS} \
         --disable-static --disable-man --disable-gtk-doc \
-        --with-curl --without-soup --without-avahi \
+        --with-curl --without-soup --without-avahi --without-libsystemd --disable-introspection \
         --disable-rofiles-fuse
       make -j"${JOBS}"
       make DESTDIR="${ROOTFS}" install
@@ -99,13 +188,12 @@ install_flatpak() {
     fetch "${FLATPAK_MIRROR}/flatpak-${FLATPAK_VER}.tar.xz"
     xtract "flatpak-${FLATPAK_VER}.tar.xz"
     pushd "${WORK}/flatpak-${FLATPAK_VER}" >/dev/null
-      ./configure ${COMMON_FLAGS} \
-        --disable-static --disable-documentation \
-        --with-system-bubblewrap="${ROOTFS}/usr/bin/bwrap" \
-        --with-system-dbus-proxy="${ROOTFS}/usr/bin/xdg-dbus-proxy" \
-        --disable-sandboxed-triggers
-      make -j"${JOBS}"
-      make DESTDIR="${ROOTFS}" install
+      meson setup builddir --prefix=/usr --buildtype=release \
+        --cross-file="${SCRIPT_DIR}/config/meson-cross-${ARCH}.txt" \
+        -Dsystem_bubblewrap=/usr/bin/bwrap -Dsystem_dbus_proxy=/usr/bin/xdg-dbus-proxy \
+        -Dsystem_helper=disabled -Dxauth=disabled -Dsystem_fusermount=/usr/bin/fusermount3 \
+        -Dtests=false -Ddocbook_docs=disabled -Dman=disabled -Dgir=disabled
+      DESTDIR="${ROOTFS}" ninja -C builddir install
     popd >/dev/null
 
     # ── Flathub remote pre-configured ────────────────────────────────────────
@@ -122,4 +210,4 @@ IsSystem=true
 EOF
 
     info "✔ Flatpak ${FLATPAK_VER} ready. Flathub pre-configured."
-}
+)
