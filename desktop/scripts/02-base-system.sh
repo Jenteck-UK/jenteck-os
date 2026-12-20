@@ -75,7 +75,7 @@ build_base_system() {
 
     # ── 2.3 util-linux ──────────────────────────────────────────────────────
     info "Building util-linux …"
-    fetch "https://github.com/util-linux/util-linux/releases/download/v${UTIL_LINUX_VER}/util-linux-${UTIL_LINUX_VER}.tar.xz"
+    fetch "https://www.kernel.org/pub/linux/utils/util-linux/v${UTIL_LINUX_VER%.*}/util-linux-${UTIL_LINUX_VER}.tar.xz"
     xtract "util-linux-${UTIL_LINUX_VER}.tar.xz"
     pushd "${WORK}/util-linux-${UTIL_LINUX_VER}" >/dev/null
       ./configure --prefix=/usr --host="${TARGET}" --build="${MACHTYPE}" \
