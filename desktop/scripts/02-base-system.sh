@@ -17,16 +17,23 @@ build_base_system() {
     local CF="-O2 -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=int-conversion -Wno-error=incompatible-pointer-types"
 
     # ── 2.1 BusyBox ─────────────────────────────────────────────────────────
+    # Resuming skips Phase 1. Check the actual target headers before fetching sources.
+    [[ -x "${CROSS}-gcc" ]] || die "Missing ${CROSS}-gcc. Run Phase 1 for ${ARCH} first."
+    if [[ ! -r "${ROOTFS}/usr/include/byteswap.h" ]] ||
+       ! "${CROSS}-gcc" --sysroot="${ROOTFS}" -E -x c -include byteswap.h /dev/null >/dev/null; then
+        die "Cannot use byteswap.h in ${ROOTFS}/usr/include. Rebuild Phase 1 with a fresh JENTECK_BUILD_ROOT."
+    fi
+    local busybox_args=(ARCH="${ARCH}" CROSS_COMPILE="${CROSS}-" CONFIG_SYSROOT="${ROOTFS}")
     info "Building BusyBox …"
     fetch "${BUSYBOX_MIRROR}/busybox-${BUSYBOX_VER}.tar.bz2"
     xtract "busybox-${BUSYBOX_VER}.tar.bz2"
     pushd "${WORK}/busybox-${BUSYBOX_VER}" >/dev/null
-      make ARCH="${ARCH}" CROSS_COMPILE="${CROSS}-" defconfig
+      make "${busybox_args[@]}" defconfig
       # Enable static build so initramfs works without shared libs
       sed -i 's/# CONFIG_STATIC is not set/CONFIG_STATIC=y/' .config
       sed -i 's/CONFIG_TC=y/# CONFIG_TC is not set/' .config  # avoid iproute2 dep
-      make ARCH="${ARCH}" CROSS_COMPILE="${CROSS}-" -j"${JOBS}"
-      make ARCH="${ARCH}" CROSS_COMPILE="${CROSS}-" \
+      make "${busybox_args[@]}" -j"${JOBS}"
+      make "${busybox_args[@]}" \
            CONFIG_PREFIX="${ROOTFS}" install
     popd >/dev/null
 
