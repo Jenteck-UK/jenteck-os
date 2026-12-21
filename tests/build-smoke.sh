@@ -149,3 +149,33 @@ GCC
     done
     echo "PASS $edition unprivileged util-linux staging"
 ); done
+
+# Reject successful HTTP responses containing the wrong content, including
+# a previously cached error page. Only the verified archive may be extracted.
+for edition in desktop server; do (
+    source "$edition/scripts/functions.sh"
+    source "$edition/scripts/versions.sh"
+    BUILD_DIR="$scratch/$edition/zlib"
+    mkdir -p "$BUILD_DIR"/{sources,work} "$BUILD_DIR/zlib-$ZLIB_VER"
+    echo verified > "$BUILD_DIR/zlib-$ZLIB_VER/configure"
+    tar -cJf "$BUILD_DIR/good.tar.xz" -C "$BUILD_DIR" "zlib-$ZLIB_VER"
+    digest=$(sha256sum < "$BUILD_DIR/good.tar.xz")
+    digest=${digest%% *}
+    name="zlib-$ZLIB_VER.tar.xz"
+    url="https://example.invalid/$name"
+    archive="$BUILD_DIR/sources/$name"
+    wget() { echo '<html>Unavailable</html>' > "$4"; }
+    if (fetch "$url" "$digest") >"$scratch/log" 2>&1; then
+        die "Accepted invalid zlib download"
+    fi
+    [[ ! -e "$archive" ]]
+    if compgen -G "$archive.part.*" >/dev/null; then exit 1; fi
+    echo corrupt > "$archive"
+    wget() { cp "$BUILD_DIR/good.tar.xz" "$4"; }
+    fetch "$url" "$digest"
+    wget() { return 1; }
+    fetch "$url" "$digest"
+    xtract "$name"
+    grep -qx verified "$BUILD_DIR/work/zlib-$ZLIB_VER/configure"
+    echo "PASS $edition verified archive recovery"
+); done

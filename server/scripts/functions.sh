@@ -62,18 +62,36 @@ prepare_dirs() {
 }
 
 # ── Download helper ──────────────────────────────────────────────────────────
+valid_download() {
+    local file="$1" expected="$2" actual
+    [[ -s "$file" ]] || return 1
+    [[ -n "$expected" ]] || return 0
+    actual=$(sha256sum < "$file") || return 1
+    [[ "${actual%% *}" == "$expected" ]]
+}
+
 fetch() {
-    local url="$1" dest="${BUILD_DIR}/sources/$(basename "$1")"
-    [[ -s "$dest" ]] && { info "Already downloaded: $(basename "$1")"; return; }
+    local url="$1" dest="${BUILD_DIR}/sources/$(basename "$1")" expected="${2:-}"
+    if valid_download "$dest" "$expected"; then
+        info "Already downloaded: $(basename "$1")"
+        return 0
+    fi
+    if [[ -s "$dest" ]]; then
+        warn "Invalid cached checksum for $dest. Downloading again."
+        unlink "$dest" || die "Cannot remove invalid archive $dest"
+    fi
     info "Downloading $(basename "$1") …"
     local partial
     partial=$(mktemp "${dest}.part.XXXXXXXX") || die "Cannot write to ${BUILD_DIR}/sources"
-    if wget -q --show-progress -O "$partial" "$url" && [[ -s "$partial" ]]; then
-        mv -fT "$partial" "$dest" || die "Cannot store $dest"
-    else
+    if ! wget -q --show-progress -O "$partial" "$url"; then
         unlink "$partial"
         die "Failed to download $url"
     fi
+    if ! valid_download "$partial" "$expected"; then
+        unlink "$partial"
+        die "Empty download or SHA-256 mismatch for $url"
+    fi
+    mv -fT "$partial" "$dest" || die "Cannot store $dest"
 }
 
 # ── Extract helper ───────────────────────────────────────────────────────────

@@ -49,6 +49,8 @@ OSTREE_MIRROR="https://github.com/ostreedev/ostree/releases/download/v${OSTREE_V
 # D-Bus and GLib prerequisites
 EXPAT_VER="2.6.2"
 ZLIB_VER="1.3.1"
+# SHA-256 of the upstream .tar.xz release asset.
+ZLIB_SHA256="38ef96b8dfe510d42707d9c781877914792541133e1870841463bfa73f883e32"
 LIBFFI_VER="3.4.6"
 PCRE2_VER="10.43"
 OPENSSL_VER="3.3.1"
