@@ -53,15 +53,16 @@ install_flatpak() (
 
     # ── 5.1 D-Bus ────────────────────────────────────────────────────────────
     info "Building D-Bus ${DBUS_VER} …"
-    fetch "https://dbus.freedesktop.org/releases/dbus/dbus-${DBUS_VER}.tar.xz"
+    fetch "https://dbus.freedesktop.org/releases/dbus/dbus-${DBUS_VER}.tar.xz" \
+        "${DBUS_SHA256:?}" \
+        "https://deb.debian.org/debian/pool/main/d/dbus/dbus_${DBUS_VER}.orig.tar.xz"
     xtract "dbus-${DBUS_VER}.tar.xz"
     pushd "${WORK}/dbus-${DBUS_VER}" >/dev/null
-      ./configure ${COMMON_FLAGS} \
+      meson setup builddir --prefix=/usr --buildtype=release \
+        --cross-file="${SCRIPT_DIR}/config/meson-cross-${ARCH}.txt" \
         --sysconfdir=/etc --localstatedir=/var \
-        --disable-tests --disable-doxygen-docs --disable-xml-docs \
-        --disable-static --enable-user-session
-      make -j"${JOBS}"
-      make DESTDIR="${ROOTFS}" install
+        -Dmodular_tests=disabled -Ddoxygen_docs=disabled -Dxml_docs=disabled
+      DESTDIR="${ROOTFS}" ninja -C builddir install
     popd >/dev/null
 
     # ── 5.2 GLib ─────────────────────────────────────────────────────────────
