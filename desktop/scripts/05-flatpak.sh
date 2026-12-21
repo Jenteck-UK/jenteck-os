@@ -29,8 +29,8 @@ install_flatpak() (
     }
 
     info "zlib ${ZLIB_VER}"
-    fetch "https://zlib.net/fossils/zlib-${ZLIB_VER}.tar.gz"
-    xtract "zlib-${ZLIB_VER}.tar.gz"
+    fetch "https://github.com/madler/zlib/releases/download/v${ZLIB_VER}/zlib-${ZLIB_VER}.tar.xz" "${ZLIB_SHA256:?}"
+    xtract "zlib-${ZLIB_VER}.tar.xz"
     pushd "${WORK}/zlib-${ZLIB_VER}" >/dev/null
     CC="${CROSS}gcc" ./configure --prefix=/usr --shared
     make -j"${JOBS}"; make DESTDIR="${ROOTFS}" install
