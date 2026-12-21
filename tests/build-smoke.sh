@@ -36,6 +36,12 @@ for edition in desktop server; do
     done
 done
 
+# Dispatch to the shell wget fixture without starting external commands.
+timeout() {
+    [[ "$1" == -k && "$2" == 5s && "$3" == 30m && "$4" == wget ]]
+    shift 3
+    "$@"
+}
 for edition in desktop server; do
     source "$edition/scripts/functions.sh"
     BUILD_DIR="$scratch/$edition/download"
@@ -178,4 +184,31 @@ for edition in desktop server; do (
     xtract "$name"
     grep -qx verified "$BUILD_DIR/work/zlib-$ZLIB_VER/configure"
     echo "PASS $edition verified archive recovery"
+); done
+
+for edition in desktop server; do (
+    source "$edition/scripts/functions.sh"
+    source "$edition/scripts/versions.sh"
+    BUILD_DIR="$scratch/$edition/dbus"
+    mkdir -p "$BUILD_DIR/sources"
+    name="dbus-$DBUS_VER.tar.xz"
+    digest=$(printf verified | sha256sum)
+    primary="https://example.invalid/$name"
+    mirror="https://mirror.invalid/dbus_$DBUS_VER.orig.tar.xz"
+    timeout() {
+        [[ "$1" == -k && "$2" == 5s && "$3" == 90s && "$4" == wget ]] || exit 1
+        [[ "$*" == *"--timeout=20 --tries=2"* ]] || exit 1
+        echo "${!#}" >> "$BUILD_DIR/attempts"
+        if [[ "${!#}" == "$primary" ]]; then return 124; fi
+        printf '%s' "$response" > "$8"
+    }
+    response=corrupt
+    if (fetch "$primary" "${digest%% *}" "$mirror") > "$scratch/log" 2>&1; then exit 1; fi
+    [[ -z "$(ls -A "$BUILD_DIR/sources")" ]]
+    response=verified
+    : > "$BUILD_DIR/attempts"
+    fetch "$primary" "${digest%% *}" "$mirror"
+    diff -u <(printf '%s\n' "$primary" "$mirror") "$BUILD_DIR/attempts"
+    grep -qx verified "$BUILD_DIR/sources/$name"
+    echo "PASS $edition D-Bus timeout, checksum and mirror fallback"
 ); done

@@ -34,7 +34,8 @@ LIBXML2_VER="2.13.1"
 OSTREE_VER="2024.6"
 BUBBLEWRAP_VER="0.9.0"
 XDGDBUSPROXY_VER="0.1.5"
-DBUS_VER="1.15.8"
+DBUS_VER="1.16.6"
+DBUS_SHA256="b22886548ec21a2a8347b47f32f0b97ec911c4cac86c421dc1e9ac52ed4d354a"
 FLATPAK_VER="1.15.8"
 
 # ── Download mirrors ─────────────────────────────────────────────────────────

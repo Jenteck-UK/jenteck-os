@@ -80,18 +80,30 @@ fetch() {
         warn "Invalid cached checksum for $dest. Downloading again."
         unlink "$dest" || die "Cannot remove invalid archive $dest"
     fi
-    info "Downloading $(basename "$1") …"
-    local partial
-    partial=$(mktemp "${dest}.part.XXXXXXXX") || die "Cannot write to ${BUILD_DIR}/sources"
-    if ! wget -q --show-progress -O "$partial" "$url"; then
-        unlink "$partial"
-        die "Failed to download $url"
+    # Mirrors may use different filenames. Always cache under the first name.
+    local partial source limit=30m
+    local sources=("$url")
+    if [[ -n "${3:-}" ]]; then
+        [[ -n "$expected" ]] || die "A mirror requires a checksum"
+        sources+=("$3")
+        limit=90s
     fi
-    if ! valid_download "$partial" "$expected"; then
-        unlink "$partial"
-        die "Empty download or SHA-256 mismatch for $url"
-    fi
-    mv -fT "$partial" "$dest" || die "Cannot store $dest"
+    for source in "${sources[@]}"; do
+        info "Downloading ${dest##*/} from $source (limit $limit)"
+        partial=$(mktemp "${dest}.part.XXXXXXXX") || die "Cannot write to ${BUILD_DIR}/sources"
+        if timeout -k 5s "$limit" wget -nv --show-progress -O "$partial" \
+            --timeout=20 --tries=2 --waitretry=3 "$source"; then
+            if valid_download "$partial" "$expected"; then
+                mv -fT "$partial" "$dest" || die "Cannot store $dest"
+                return 0
+            fi
+            warn "Empty download or SHA-256 mismatch for $source"
+        else
+            warn "Download failed for $source (exit $?)"
+        fi
+        unlink "$partial" || die "Cannot remove $partial"
+    done
+    die "All download attempts failed for ${dest##*/}"
 }
 
 # ── Extract helper ───────────────────────────────────────────────────────────
